@@ -2,7 +2,7 @@
 
 FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 共通ライブラリです。Phase 1 の初回構成では、接続確認に必要な処理を用意しています。
 
-- `src/MonoTec.OpcUa.Client` に共通の接続設定と SDK 登録処理を収録。
+- `src/MonoTec.OpcUa.Client` に共通の接続設定、SDK 登録、セッション開始・切断、Browse、単一 Read を収録。
 - `samples/BasicConnection` はセッションを開き、Objects 直下を一覧表示し、指定ノードを読み取り、セッションを閉じます。
 - [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
 - [SDK 選定と検証結果](docs/verification/phase1.md)
@@ -18,6 +18,25 @@ dotnet run --project tests/ConnectionOptionsChecks
 ```
 
 設定チェックは外部パッケージや PLC がなくても実行できます。
+
+## 共通ライブラリ API
+
+`AddMonoTecOpcUaClient(connection, pkiRoot)` で登録した `OpcUaClient` を DI から取得します。`ConnectAsync` が返すセッションは呼び出し側が `await using` で破棄します。サーバーが返した切断ステータスを確認するには、破棄の前に `CloseAsync` を呼びます。SDK に非同期で破棄するサービスが含まれるため、ホストや DI コンテナーも非同期で破棄します。
+
+```csharp
+await using var session = await client.ConnectAsync(cancellationToken);
+var children = await session.BrowseAsync("i=85", cancellationToken);
+var result = await session.ReadAsync("i=2258", cancellationToken);
+var closeStatus = await session.CloseAsync(cancellationToken);
+```
+
+Browse は指定ノードの直下を返します。Browse と Read では `ns=2;s=Example` のようなインデックス付き NodeId と、`nsu=urn:example;s=Example` のような名前空間 URI 付き NodeId を受け付けます。インデックスは接続先のセッションに依存するため、構成に永続化する場合は名前空間 URI を使用します。
+
+Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合はソースとサーバーのタイムスタンプを返します。値を使う前に `Status.IsGood` を確認してください。SDK がサービスエラーを返した場合は `OpcUaOperationException`、キャンセルや設定時間の超過は `OperationCanceledException` として扱います。セッション単位で要求と切断を直列化し、各呼び出しは待ち時間を含めて設定の `TimeoutSeconds` をキャンセル予算として使います。
+
+`WriteAsync` は `OpcUaWriteRequest` で指定した `ushort`、`bool`、`ushort` の1次元配列を書き込みます。一括書き込みは要求順に項目ごとの結果を返します。各項目の `IsGood` を確認してから次の処理へ進んでください。書き込み先は管理者が指定した検証用公開変数を使用します。
+
+`ReadManyAsync` は複数ノードの値を一括取得し、要求順に値・ステータス・タイムスタンプを返します。試験用の時刻配列・状態3ワード・Heartbeat の読み戻しに使えます。
 
 ## 接続確認
 
@@ -38,5 +57,3 @@ dotnet run --project samples/BasicConnection -- samples/BasicConnection/settings
 このサンプルは匿名ユーザーで接続します。暗号化接続では、通信相手の証明書の拇印を別経路で確認し、互いに信頼ストアに登録してください。クライアントの PKI は `%LOCALAPPDATA%\MonoTec\OpcUa\BasicConnection\pki` に保存します。相手に渡すのは公開証明書です。ローカル設定や秘密鍵は Git 管理外に置きます。
 
 終了コードは、読み取りと切断がともに `Good` の場合は `0`、通信・タイムアウトなどの失敗は `1`、引数や設定のエラーは `2` です。
-
-この作業コピーには既存の `LICENSE` が提供されていません。OSS 公開時は元リポジトリの `LICENSE` を使用してください。

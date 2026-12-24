@@ -5,7 +5,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MonoTec.OpcUa.Client;
 using Opc.Ua;
-using Opc.Ua.Client;
 
 if (args.Length != 1)
 {
@@ -22,9 +21,19 @@ try
     OpcUaConnectionOptions connection = settings?.Connection
         ?? throw new JsonException("Connection must be a settings object.");
     Uri endpoint = connection.Validate();
-    NodeId readNode = settings?.ReadNodeId is string nodeId
-        ? NodeId.Parse(nodeId)
-        : VariableIds.Server_ServerStatus_CurrentTime;
+    string readNode = settings?.ReadNodeId ?? VariableIds.Server_ServerStatus_CurrentTime.ToString();
+    try
+    {
+        ExpandedNodeId parsed = ExpandedNodeId.Parse(readNode);
+        if (parsed.IsNull || parsed.ServerIndex != 0)
+        {
+            throw new ArgumentException("ReadNodeId must identify a node on the connected server.");
+        }
+    }
+    catch (ServiceResultException ex)
+    {
+        throw new ArgumentException("ReadNodeId is not a valid OPC UA node identifier.", ex);
+    }
 
     HostApplicationBuilder builder = Host.CreateApplicationBuilder();
     builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -33,34 +42,29 @@ try
         "MonoTec", "OpcUa", "BasicConnection", "pki");
     builder.Services.AddMonoTecOpcUaClient(connection, pkiRoot);
 
-    using IHost host = builder.Build();
+    IHost host = builder.Build();
+    await using var hostLifetime = (IAsyncDisposable)host;
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(connection.TimeoutSeconds));
     await host.StartAsync(timeout.Token);
     try
     {
         Console.WriteLine($"Connecting to {endpoint}");
-        var connect = host.Services.GetRequiredService<Func<CancellationToken, Task<ManagedSession>>>();
-        await using ManagedSession session = await connect(timeout.Token);
-        Console.WriteLine($"Connected to {session.ConfiguredEndpoint?.EndpointUrl}");
+        OpcUaClient client = host.Services.GetRequiredService<OpcUaClient>();
+        await using OpcUaClientSession session = await client.ConnectAsync(timeout.Token);
+        Console.WriteLine("Connected.");
 
-        var browser = new Browser(session)
-        {
-            ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences,
-            BrowseDirection = BrowseDirection.Forward,
-            IncludeSubtypes = true
-        };
-        var children = await browser.BrowseAsync(ObjectIds.ObjectsFolder, timeout.Token);
+        var children = await session.BrowseAsync(ObjectIds.ObjectsFolder.ToString(), timeout.Token);
         Console.WriteLine("Objects:");
-        foreach (ReferenceDescription child in children)
+        foreach (OpcUaBrowseReference child in children)
         {
             Console.WriteLine($"  {child.DisplayName} ({child.NodeClass}) {child.NodeId}");
         }
 
-        DataValue value = await session.ReadValueAsync(readNode, timeout.Token);
-        Console.WriteLine($"Read {readNode}: {value.WrappedValue} ({value.StatusCode})");
-        StatusCode closeStatus = await session.CloseAsync(5_000, true, timeout.Token);
+        OpcUaReadResult value = await session.ReadAsync(readNode, timeout.Token);
+        Console.WriteLine($"Read {readNode}: {value.Value} ({value.Status})");
+        OpcUaStatus closeStatus = await session.CloseAsync(timeout.Token);
         Console.WriteLine($"Close: {closeStatus}");
-        return StatusCode.IsGood(value.StatusCode) && StatusCode.IsGood(closeStatus) ? 0 : 1;
+        return value.Status.IsGood && closeStatus.IsGood ? 0 : 1;
     }
     finally
     {
@@ -72,9 +76,9 @@ catch (OperationCanceledException)
     Console.Error.WriteLine("The OPC UA check was canceled or exceeded its timeout.");
     return 1;
 }
-catch (ServiceResultException ex)
+catch (OpcUaOperationException ex)
 {
-    Console.Error.WriteLine($"OPC UA error {ex.StatusCode}: {ex.Message}");
+    Console.Error.WriteLine(ex.Message);
     return 1;
 }
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or FormatException)
