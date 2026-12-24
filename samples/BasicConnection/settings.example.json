@@ -1,0 +1,8 @@
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://localhost:4840",
+    "AllowUnencryptedLoopback": false,
+    "TimeoutSeconds": 30
+  },
+  "ReadNodeId": null
+}
