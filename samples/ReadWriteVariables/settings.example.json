@@ -1,0 +1,31 @@
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://localhost:4840",
+    "AllowUnencryptedLoopback": true,
+    "TimeoutSeconds": 30
+  },
+  "Nodes": {
+    "auPcDateTime": "nsu=urn:example:kvx;s=auPcDateTime",
+    "uPcStatus": "nsu=urn:example:kvx;s=uPcStatus",
+    "uPcStatusEnable": "nsu=urn:example:kvx;s=uPcStatusEnable",
+    "uPcStatusError": "nsu=urn:example:kvx;s=uPcStatusError",
+    "bPcHeartbeat": "nsu=urn:example:kvx;s=bPcHeartbeat"
+  },
+  "EnableWrites": false,
+  "UseBatchWrite": true,
+  "TestValues": {
+    "auPcDateTime": [
+      2026,
+      12,
+      28,
+      12,
+      34,
+      56,
+      7,
+      8
+    ],
+    "uPcStatus": 1,
+    "uPcStatusEnable": 3,
+    "uPcStatusError": 2
+  }
+}
