@@ -40,6 +40,18 @@ Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合は�
 
 ## 接続確認
 
+### Visual Studio で引数なしでデバッグ実行
+
+1. `MonoTec.OpcUa.Client.slnx` を開き、`BasicConnection` をスタートアップ プロジェクトに設定します。
+2. `samples/BasicConnection/settings.example.json` を同じフォルダーに `settings.json` としてコピーし、承認された検証先に合わせます。
+3. デバッグ プロファイルのコマンドライン引数を空欄にして F5 で起動します。ビルド時に `settings.json` が出力先にコピーされ、コンソールに読み込み先が表示されます。
+
+`settings.json` は個人環境用で Git 管理外です。同じ PC の承認済みシミュレータで Security Mode `None` を使用する場合は `AllowUnencryptedLoopback` を `true` に設定します。
+
+### 設定ファイルを引数で指定
+
+引数に設定ファイルを指定すると、そのファイルを優先します。相対パスは起動時の作業ディレクトリを基準に解決します。
+
 ```powershell
 Copy-Item samples/BasicConnection/settings.example.json samples/BasicConnection/settings.local.json
 dotnet run --project samples/BasicConnection -- samples/BasicConnection/settings.local.json

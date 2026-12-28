@@ -6,15 +6,26 @@ using Microsoft.Extensions.Logging;
 using MonoTec.OpcUa.Client;
 using Opc.Ua;
 
-if (args.Length != 1)
+if (args.Length > 1)
 {
-    Console.Error.WriteLine("Usage: BasicConnection <settings.json>");
+    Console.Error.WriteLine("Usage: BasicConnection [settings.json]");
     return 2;
 }
 
 try
 {
-    await using var settingsFile = File.OpenRead(args[0]);
+    string settingsPath = args.Length == 1
+        ? Path.GetFullPath(args[0])
+        : Path.Combine(AppContext.BaseDirectory, "settings.json");
+    Console.WriteLine($"Settings file: {settingsPath}");
+
+    if (!File.Exists(settingsPath))
+    {
+        Console.Error.WriteLine($"Settings file not found: {settingsPath}");
+        return 2;
+    }
+
+    await using var settingsFile = File.OpenRead(settingsPath);
     var settings = await JsonSerializer.DeserializeAsync<ConnectionSettings>(
         settingsFile,
         new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow });
