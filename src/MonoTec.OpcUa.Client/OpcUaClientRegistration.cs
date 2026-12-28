@@ -36,6 +36,10 @@ public static class OpcUaClientRegistration
                     : SecurityPolicies.Basic256Sha256;
             });
 
+        services.AddTransient(provider => new OpcUaClient(
+            provider.GetRequiredService<Func<CancellationToken, Task<ManagedSession>>>(),
+            TimeSpan.FromSeconds(connection.TimeoutSeconds)));
+
         return services;
     }
 }

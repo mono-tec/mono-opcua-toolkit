@@ -5,62 +5,123 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MonoTec.OpcUa.Client;
 using Opc.Ua;
-using Opc.Ua.Client;
 
-if (args.Length != 1)
-{
-    Console.Error.WriteLine("Usage: BasicConnection <settings.json>");
-    return 2;
-}
+// 設定ファイルのパスを取得
+// 起動引数がない場合は実行ファイルと同じフォルダのsettings.jsonを使用
+string settingsPath = args.Length > 0
+    ? Path.GetFullPath(args[0])
+    : Path.Combine(AppContext.BaseDirectory, "settings.json");
 
 try
 {
-    await using var settingsFile = File.OpenRead(args[0]);
+    Console.WriteLine($"Settings file: {settingsPath}");
+
+    // 設定ファイルの存在確認
+    if (!File.Exists(settingsPath))
+    {
+        Console.Error.WriteLine($"Settings file not found: {settingsPath}");
+        return 2;
+    }
+
+    // 設定ファイルの読み込み
+    await using var settingsFile = File.OpenRead(settingsPath);
+
     var settings = await JsonSerializer.DeserializeAsync<ConnectionSettings>(
         settingsFile,
-        new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow });
+        new JsonSerializerOptions
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        });
+
     OpcUaConnectionOptions connection = settings?.Connection
         ?? throw new JsonException("Connection must be a settings object.");
+
     Uri endpoint = connection.Validate();
-    NodeId readNode = settings?.ReadNodeId is string nodeId
-        ? NodeId.Parse(nodeId)
-        : VariableIds.Server_ServerStatus_CurrentTime;
 
-    HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-    builder.Logging.SetMinimumLevel(LogLevel.Warning);
-    string pkiRoot = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MonoTec", "OpcUa", "BasicConnection", "pki");
-    builder.Services.AddMonoTecOpcUaClient(connection, pkiRoot);
+    string readNode = settings?.ReadNodeId
+        ?? VariableIds.Server_ServerStatus_CurrentTime.ToString();
 
-    using IHost host = builder.Build();
-    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(connection.TimeoutSeconds));
-    await host.StartAsync(timeout.Token);
     try
     {
-        Console.WriteLine($"Connecting to {endpoint}");
-        var connect = host.Services.GetRequiredService<Func<CancellationToken, Task<ManagedSession>>>();
-        await using ManagedSession session = await connect(timeout.Token);
-        Console.WriteLine($"Connected to {session.ConfiguredEndpoint?.EndpointUrl}");
+        ExpandedNodeId parsed = ExpandedNodeId.Parse(readNode);
 
-        var browser = new Browser(session)
+        if (parsed.IsNull || parsed.ServerIndex != 0)
         {
-            ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences,
-            BrowseDirection = BrowseDirection.Forward,
-            IncludeSubtypes = true
-        };
-        var children = await browser.BrowseAsync(ObjectIds.ObjectsFolder, timeout.Token);
+            throw new ArgumentException(
+                "ReadNodeId must identify a node on the connected server.");
+        }
+    }
+    catch (ServiceResultException ex)
+    {
+        throw new ArgumentException(
+            "ReadNodeId is not a valid OPC UA node identifier.", ex);
+    }
+
+    // ホストの構築
+    HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+
+    builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+    string pkiRoot = Path.Combine(
+        Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData),
+        "MonoTec",
+        "OpcUa",
+        "BasicConnection",
+        "pki");
+
+    builder.Services.AddMonoTecOpcUaClient(connection, pkiRoot);
+
+    IHost host = builder.Build();
+
+    await using var hostLifetime = (IAsyncDisposable)host;
+
+    using var timeout = new CancellationTokenSource(
+        TimeSpan.FromSeconds(connection.TimeoutSeconds));
+
+    await host.StartAsync(timeout.Token);
+
+    try
+    {
+        // OPC UA接続
+        Console.WriteLine($"Connecting to {endpoint}");
+
+        OpcUaClient client =
+            host.Services.GetRequiredService<OpcUaClient>();
+
+        await using OpcUaClientSession session =
+            await client.ConnectAsync(timeout.Token);
+
+        Console.WriteLine("Connected.");
+
+        // ObjectsフォルダのBrowse
+        var children = await session.BrowseAsync(
+            ObjectIds.ObjectsFolder.ToString(),
+            timeout.Token);
+
         Console.WriteLine("Objects:");
-        foreach (ReferenceDescription child in children)
+
+        foreach (OpcUaBrowseReference child in children)
         {
-            Console.WriteLine($"  {child.DisplayName} ({child.NodeClass}) {child.NodeId}");
+            Console.WriteLine(
+                $"  {child.DisplayName} ({child.NodeClass}) {child.NodeId}");
         }
 
-        DataValue value = await session.ReadValueAsync(readNode, timeout.Token);
-        Console.WriteLine($"Read {readNode}: {value.WrappedValue} ({value.StatusCode})");
-        StatusCode closeStatus = await session.CloseAsync(5_000, true, timeout.Token);
+        // 指定ノードの読み取り
+        OpcUaReadResult value = await session.ReadAsync(
+            readNode,
+            timeout.Token);
+
+        Console.WriteLine(
+            $"Read {readNode}: {value.Value} ({value.Status})");
+
+        // OPC UA切断
+        OpcUaStatus closeStatus =
+            await session.CloseAsync(timeout.Token);
+
         Console.WriteLine($"Close: {closeStatus}");
-        return StatusCode.IsGood(value.StatusCode) && StatusCode.IsGood(closeStatus) ? 0 : 1;
+
+        return value.Status.IsGood && closeStatus.IsGood ? 0 : 1;
     }
     finally
     {
@@ -69,15 +130,22 @@ try
 }
 catch (OperationCanceledException)
 {
-    Console.Error.WriteLine("The OPC UA check was canceled or exceeded its timeout.");
+    Console.Error.WriteLine(
+        "The OPC UA check was canceled or exceeded its timeout.");
+
     return 1;
 }
-catch (ServiceResultException ex)
+catch (OpcUaOperationException ex)
 {
-    Console.Error.WriteLine($"OPC UA error {ex.StatusCode}: {ex.Message}");
+    Console.Error.WriteLine(ex.Message);
     return 1;
 }
-catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or FormatException)
+catch (Exception ex) when (
+    ex is IOException
+    or UnauthorizedAccessException
+    or JsonException
+    or ArgumentException
+    or FormatException)
 {
     Console.Error.WriteLine(ex.Message);
     return 2;
