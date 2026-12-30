@@ -12,12 +12,9 @@ public sealed class MasterImportPlugin : PluginBase<MasterImportPlugin>
 
     public static void Register(IServiceCollection services, IConfiguration configuration)
     {
-        var transfer = configuration.GetRequiredSection("Plugins:MasterImport").Get<MasterTransferOptions>()
-            ?? throw new InvalidOperationException("Plugins:MasterImport を設定してください。");
-        transfer.Validate();
-        var preview = new MasterPreviewOptions(configuration.GetValue("Plugins:MasterImport:PreviewRowLimit", 5));
-        services.AddSingleton(preview);
-        services.AddSingleton(transfer);
+        IConfigurationSection section = configuration.GetRequiredSection("Plugins:MasterImport");
+        services.AddSingleton(MasterImportCatalog.Load(section));
+        services.AddSingleton(new MasterPreviewOptions(section.GetValue("PreviewRowLimit", 5)));
         services.AddSingleton<CsvMasterReader>();
         services.AddSingleton<IMasterPlc, OpcUaMasterPlc>();
         services.AddSingleton<MasterTransfer>();

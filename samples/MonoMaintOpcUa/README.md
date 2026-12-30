@@ -23,7 +23,9 @@ Plugin を追加する場合は、Razor Class Library で画面と機能を実�
 
 ## CSV と PLC 転送
 
-Excel マクロでマスタの全件を確認し、`No,Value` 形式の UTF-8 CSV を出力してから、この画面で取り込みます。Blazor のプレビューは、転送前に取り込み件数と先頭行を確認するためのものです。入力チェックは CSV の全行を対象とします。
+「対象マスタ」を選び、画面に表示された形式の UTF-8 CSV を取り込みます。有効なマスタが1種類なら自動的に選択されます。マスタを切り替えると、選択済みファイル、取込データ、検証結果、転送結果がクリアされます。取り込みや転送の実行中は切り替えられません。
+
+サンプルマスタでは Excel マクロで全件を確認して `No,Value` 形式の CSV を出力します。Blazor のプレビューは、転送前に取り込み件数と先頭行を確認するためのものです。入力チェックは CSV の全行を対象とします。
 
 | 項目 | 条件 |
 |---|---|
@@ -34,13 +36,35 @@ Excel マクロでマスタの全件を確認し、`No,Value` 形式の UTF-8 CS
 
 [samples/master-normal.csv](samples/master-normal.csv) は7件、[samples/master-1000.csv](samples/master-1000.csv) は1,000件の検証用です。「取り込む」で件数と入力チェック結果を確認し、プレビューには先頭5件（既定）を表示します。表示件数は実行用設定の `Plugins:MasterImport:PreviewRowLimit`（1～1,000、既存設定で省略時は5）で変更できます。取り込み件数が設定値を下回る場合は全件を表示します。PLC には表示件数にかかわらず取り込んだ全件を転送します。PLC が更新可能であることを確認して「PLC へ転送」を押します。入力エラーがあると転送できません。
 
-### PLC グローバル変数
+### マスタの定義と追加
 
-サンプルの NodeId は名前空間 URI urn:KEYENCE:PLC:OpcUaServer を使います。実際に公開された NodeId が異なる場合は、設定の Plugins:MasterImport で変更します。
+`appsettings.json` の `Plugins:MasterImport:Masters` に定義を追加し、Host を再起動します。Windows サービスでは README の「サービスと Web ポート」にある本番設定パスを使います。最初の項目を複製し、`Id` と `DisplayName` を変更してから、入力列・マッピング・PLC の NodeId を設定できます。[設定例](src/Hosts/MonoMaint.Host.OpcUa/config/appsettings.example.json)
+
+| セクション | 設定 |
+|---|---|
+| マスタ情報 | `Id` は大文字・小文字を区別せず一意。 `DisplayName` は選択欄の表示名、`Description` は説明、`Enabled` は有効・無効 |
+| `Csv` | `HasHeader` はヘッダーの有無。ありの場合は `Columns` の名前・順序と一致させる。 `Encoding` は `UTF-8`、`MaxRows` は1～1,000 |
+| `Csv.Columns` | CSV の順序で `Name`、`Type`（`String` または `Integer`）、`Required` を指定。 `String` は `MaxLength` と `Validation: "AsciiAlphanumeric"`、`Integer` は `Min`／`Max` を省略可能 |
+| `Csv.RowOrder` | `FileOrder` はファイル順。 `ContiguousSequence` は `Column` の必須 Integer 列で並べ替え、1から取り込み件数までの連番を検証 |
+| `Mapping` | 必須の String 列を `SourceColumn`、配列IDを `TargetArray` に指定。 `Conversion: "Identity"` で値をそのまま使い、`Placement: "Sequential"` で0番から順番に格納 |
+| `OpcUa.Arrays` | 1次元の `DataType: "String"` 配列を1つ定義。 `Id`、`NodeId`、`Length`、`ElementMaxLength` を指定。要素数は `MaxRows` 以上かつ最大1,000 |
+| `OpcUa` | `CountNodeId`（UInt16）、`RequestNodeId`（Boolean）、`CompleteNodeId`（Boolean）、`StatusNodeId`（UInt16）。 `TimeoutSeconds` は既定60秒、`PollIntervalMilliseconds` は既定250ms |
+
+マッピングに含まれない列も、CSV の検証とプレビューに含まれます。例えば、サンプルの `No` は並べ替えに使い、PLC には `Value` だけを送ります。転送する値が配列の `ElementMaxLength` を超える場合は取り込み時にエラーになります。数値配列、複数の配列への振り分け、構造体配列、値の変換は将来の拡張候補です。
+
+### NodeId と既存設定
+
+PLC を構造体化した場合も、[BrowseVariables](../BrowseVariables/README.md) で公開された**メンバーの NodeId** を確認し、配列とハンドシェイクの各キーに転記します。名前空間 URI 付きの NodeId を使用できます。構造体メンバーの変数名やパスはアプリ側で組み立てません。
+
+`Masters` がない既存設定は、直下の `ValuesNodeId`、`CountNodeId`、`RequestNodeId`、`CompleteNodeId`、`StatusNodeId` と既存のタイムアウト・ポーリング設定を持つ単一のサンプルとして読み込まれます。複数マスタへ移行するときは設定のバックアップを取り、設定例の `Masters` を追加し、現在の NodeId と時間設定を最初の定義の `OpcUa` に転記してから次の定義を追加してください。 `PreviewRowLimit` の場所は同じです。 `Masters` がある場合は新形式が使用され、空配列の場合は選択できるマスタがなくなります。無効なマスタ定義は起動ログで確認してください。
+
+### サンプルの PLC グローバル変数
+
+サンプルの NodeId は名前空間 URI `urn:KEYENCE:PLC:OpcUaServer` を使います。次のキーは選択したマスタの `OpcUa` 以下を指します。
 
 | PLC 変数 | PLC データ型 | OPC UA | 設定のキー |
 |---|---|---|---|
-| asMasterValues | ARRAY[0..999] OF STRING[5] | String、1次元、1,000要素、入出力 | ValuesNodeId |
+| asMasterValues | ARRAY[0..999] OF STRING[5] | String、1次元、1,000要素、入出力 | Arrays[0].NodeId |
 | uMasterCount | UINT | UInt16、入出力 | CountNodeId |
 | bMasterUpdateRequest | BOOL | Boolean、入出力 | RequestNodeId |
 | bMasterUpdateComplete | BOOL | Boolean、PLC からの出力 | CompleteNodeId |
@@ -48,7 +72,7 @@ Excel マクロでマスタの全件を確認し、`No,Value` 形式の UTF-8 CS
 | asMasterValuesCurrent | ARRAY[0..999] OF STRING[5] | 非公開 | — |
 | uMasterCountCurrent | UINT | 非公開 | — |
 
-通信開始時、更新要求と更新完了が両方 OFF であることを確認します。配列の DataType、ValueRank、ArrayDimensions を確認し、件数ノードが UInt16 として読み取れることを確認します。受信配列には取り込んだ全件を書き込み、1,000要素のうち未使用部分を空文字で埋めます。配列と件数の書き込みが両方 Good で、件数の読み戻しが一致し、PLC が待機状態である場合に限り更新要求を ON にします。配列の読み戻しは行いません。PLC 側は受信データを検証し、正常時のみ確定済み領域を更新します。PLC の更新完了が ON になったときにステータスを読み、要求を OFF にし、完了が OFF に戻るまで待ちます。ステータス2と正常な切断を確認して成功とします。
+通信開始時、更新要求と更新完了が両方 OFF であることを確認します。配列の DataType、ValueRank、ArrayDimensions を確認し、件数ノードが UInt16 として読み取れることを確認します。受信配列には取り込んだ全件を書き込み、定義された配列長まで未使用部分を空文字で埋めます。例えば、サンプルで1,000件の取込後に7件を送ると、8件目以降も空文字で上書きします。配列と件数の書き込みが両方 Good で、件数の読み戻しが一致し、PLC が待機状態である場合に限り更新要求を ON にします。配列の読み戻しは行いません。PLC 側は受信データを検証し、正常時のみ確定済み領域を更新します。PLC の更新完了が ON になったときにステータスを読み、要求を OFF にし、完了が OFF に戻るまで待ちます。ステータス2と正常な切断を確認して成功とします。
 
 | 更新状態 | 意味 |
 |---:|---|
@@ -63,7 +87,7 @@ PLC 側では、要求が ON の間は確定結果と更新完了を保持し、
 
 ### 件数ノードを確認する
 
-件数が `BadNodeIdUnknown` の場合、まず Host の `Application settings` ログに出力された実行用設定を開き、`Plugins:MasterImport:CountNodeId` を確認します。既定値は `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uMasterCount` です。既存の実行用設定はサンプルを更新しても自動では上書きされません。
+件数が `BadNodeIdUnknown` の場合、まず Host の `Application settings` ログに出力された実行用設定を開き、選んだマスタの `OpcUa.CountNodeId`（旧形式では `Plugins:MasterImport:CountNodeId`）を確認します。既定値は `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uMasterCount` です。既存の実行用設定はサンプルを更新しても自動では上書きされません。
 
 KV-STUDIO 側では、現在シミュレータで実行しているプロジェクトの `uMasterCount` を OPC UA に読み書き可で公開し、設定をシミュレータに反映します。[BrowseVariables](../BrowseVariables/README.md) で同じ接続先の公開変数を参照し、表示された名前空間 URI 付き NodeId を転記します。Browse 名と NodeId の文字列部分は一致しない場合があります。データ型はスカラーの UInt16 です。シミュレータに件数ノードが見つからない場合は、公開設定と反映先を確認してください。設定変更後は Host を再起動します。
 
