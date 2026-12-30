@@ -13,25 +13,42 @@ internal static class WindowsServiceHost
 
     public static bool IsServiceProcess()
     {
-        if (Environment.UserInteractive)
+        using var process = Process.GetCurrentProcess();
+        if (process.SessionId != 0)
             return false;
 
-        using var process = Process.GetCurrentProcess();
-        if (process.SessionId == 0)
+        try
         {
-            // The installer runs as LocalService. Avoid needing to inspect the privileged SCM parent for this account.
-            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-            if (identity.User?.IsWellKnown(WellKnownSidType.LocalServiceSid) == true)
+            if (WindowsServiceHelpers.IsWindowsService())
                 return true;
-        }
 
-        return WindowsServiceHelpers.IsWindowsService();
+            // Older installations may still use LocalService with limited access to the SCM parent.
+            if (!Environment.UserInteractive)
+            {
+                using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+                if (identity.User?.IsWellKnown(WellKnownSidType.LocalServiceSid) == true)
+                    return true;
+            }
+
+            ReportStartupEvent("Startup selected console mode in session 0; the service dispatcher was not entered.",
+                EventLogEntryType.Warning, 1000);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ReportStartupEvent($"Windows service detection failed ({ex.GetType().Name}, 0x{ex.HResult:X8}).",
+                EventLogEntryType.Error, 1001);
+            throw;
+        }
     }
 
     public static async Task<int> RunAsync(Func<ILogger, CancellationToken, Task<int>> runWeb)
     {
+        string stage = "building the service host";
         try
         {
+            ReportStartupEvent("Windows service mode selected. Building the service host.",
+                EventLogEntryType.Information, 1002);
             var builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
             {
                 ApplicationName = ServiceName,
@@ -52,6 +69,7 @@ internal static class WindowsServiceHost
 
             var host = builder.Build();
             var worker = host.Services.GetRequiredService<WebWorker>();
+            stage = "running the service dispatcher";
             await host.RunAsync();
             return worker.ExitCode;
         }
@@ -61,8 +79,22 @@ internal static class WindowsServiceHost
             string detail = cause is Win32Exception windowsError
                 ? $"Win32 error {windowsError.NativeErrorCode}"
                 : $"0x{cause.HResult:X8}";
-            Console.Error.WriteLine($"Windows service dispatcher failed ({cause.GetType().Name}, {detail}).");
+            ReportStartupEvent($"MonoMaint OPC UA failed while {stage} ({cause.GetType().Name}, {detail}).",
+                EventLogEntryType.Error, 1003);
             return 1;
+        }
+    }
+
+    private static void ReportStartupEvent(string message, EventLogEntryType entryType, int eventId)
+    {
+        try
+        {
+            EventLog.WriteEntry(ServiceName, message, entryType, eventId);
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException
+            or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Console.Error.WriteLine($"{message} Event log write failed ({error.GetType().Name}, 0x{error.HResult:X8}).");
         }
     }
 
