@@ -31,8 +31,9 @@ internal sealed class ListenerSettings
             throw new ArgumentException("LAN の HTTPS 公開には TLS 証明書と公開ホスト名が必要です。");
     }
 
-    public IReadOnlyList<string> Origins => Loopback
+    public IReadOnlyList<string> Origins => Address == "localhost"
         ? new[] { "localhost", "127.0.0.1", "[::1]" }
             .Select(host => new UriBuilder("http", host, Port).Uri.GetLeftPart(UriPartial.Authority)).ToArray()
-        : [new UriBuilder(UseHttps ? "https" : "http", PublicHost ?? Address, Port).Uri.GetLeftPart(UriPartial.Authority)];
+        : [new UriBuilder(UseHttps ? "https" : "http", Loopback ? IpAddress!.ToString() : PublicHost ?? Address, Port)
+            .Uri.GetLeftPart(UriPartial.Authority)];
 }

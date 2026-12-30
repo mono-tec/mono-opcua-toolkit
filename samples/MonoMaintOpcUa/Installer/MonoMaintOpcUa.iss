@@ -28,10 +28,16 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\config\*"; Flags: ignor
 Source: "{#PublishDir}\config\appsettings.example.json"; Flags: dontcopy
 
 [Code]
+const
+  OptionUnencryptedOpcUa = 0;
+  OptionFirewall = 1;
+  OptionLanHttp = 2;
+
 var
   SetupPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
   NewConfiguration: Boolean;
+  PreviousWebAddress, PreviousOpcEndpoint: string;
 
 function GetFileAttributes(FileName: string): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -66,14 +72,9 @@ begin
   Result := (Number >= 1) and (Number <= Maximum);
 end;
 
-function IsLoopback(Address: string): Boolean;
-begin
-  Result := (Address = 'localhost') or (Address = '127.0.0.1') or (Address = '::1');
-end;
-
-function ValidLanAddress(Address: string): Boolean;
+function ValidIPv4(Address: string): Boolean;
 var
-  Index, Dot, Number: Integer;
+  Index, Dot: Integer;
   Part: string;
 begin
   Result := False;
@@ -94,9 +95,47 @@ begin
     if ((Part <> '0') and not InRange(Part, 255)) or
        ((Length(Part) > 1) and (Copy(Part, 1, 1) = '0')) then
       Exit;
-    Number := StrToIntDef(Part, -1);
-    if (Index = 1) and ((Number = 0) or (Number = 127) or (Number >= 224)) then
+  end;
+  Result := True;
+end;
+
+function IsLoopback(Address: string): Boolean;
+begin
+  Result := (Address = 'localhost') or (Address = '::1') or
+    (Address = '0:0:0:0:0:0:0:1') or (Address = '[::1]') or
+    (Address = '[0:0:0:0:0:0:0:1]') or
+    ((Copy(Address, 1, 4) = '127.') and ValidIPv4(Address));
+end;
+
+function ValidLanAddress(Address: string): Boolean;
+var
+  First: Integer;
+begin
+  First := StrToIntDef(Copy(Address, 1, Pos('.', Address) - 1), 0);
+  Result := ValidIPv4(Address) and (First >= 1) and (First < 224) and (First <> 127);
+end;
+
+function ValidEndpointHost(Host: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  if (Length(Host) > 2) and (Copy(Host, 1, 1) = '[') and
+     (Copy(Host, Length(Host), 1) = ']') then
+  begin
+    if Pos(':', Host) = 0 then
       Exit;
+    for Index := 2 to Length(Host) - 1 do
+      if Pos(Host[Index], '0123456789abcdef:.') = 0 then
+        Exit;
+  end
+  else
+  begin
+    if (Host = '') or (Copy(Host, 1, 1) = '.') or (Pos('..', Host) > 0) then
+      Exit;
+    for Index := 1 to Length(Host) do
+      if Pos(Host[Index], 'abcdefghijklmnopqrstuvwxyz0123456789-.') = 0 then
+        Exit;
   end;
   Result := True;
 end;
@@ -107,7 +146,7 @@ var
   Delimiter, Index: Integer;
 begin
   Result := '';
-  if Copy(Endpoint, 1, 10) <> 'opc.tcp://' then
+  if Lowercase(Copy(Endpoint, 1, 10)) <> 'opc.tcp://' then
     Exit;
   for Index := 1 to Length(Endpoint) do
     if (Ord(Endpoint[Index]) <= 32) or (Ord(Endpoint[Index]) > 126) or
@@ -126,6 +165,8 @@ begin
   if not InRange(Port, 65535) then
     Exit;
   Result := Lowercase(Copy(Authority, 1, Delimiter - 1));
+  if not ValidEndpointHost(Result) then
+    Result := '';
 end;
 
 procedure InitializeWizard;
@@ -147,6 +188,9 @@ begin
   OptionsPage.Add('Allow unencrypted OPC UA to the local simulator');
   OptionsPage.Add('Add a Windows Firewall rule for the web TCP port');
   OptionsPage.Add('Allow unauthenticated HTTP access from the LAN');
+  OptionsPage.Values[OptionUnencryptedOpcUa] := False;
+  OptionsPage.Values[OptionFirewall] := False;
+  OptionsPage.Values[OptionLanHttp] := False;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -155,38 +199,80 @@ begin
     FileExists(DataRoot + '\config\appsettings.json');
 end;
 
-procedure ValidateInitialSettings;
+procedure RefreshNetworkOptions;
 var
-  Address, PlcHost: string;
+  Address, Endpoint: string;
+  LanAvailable, LocalOpcUa: Boolean;
 begin
   Address := Lowercase(Trim(SetupPage.Values[0]));
-  PlcHost := EndpointHost(Trim(SetupPage.Values[2]));
+  Endpoint := Trim(SetupPage.Values[2]);
+  LanAvailable := ValidLanAddress(Address);
+  LocalOpcUa := IsLoopback(EndpointHost(Endpoint));
+
+  if not LanAvailable or (Address <> PreviousWebAddress) then
+  begin
+    OptionsPage.Values[OptionFirewall] := False;
+    OptionsPage.Values[OptionLanHttp] := False;
+  end;
+  if not LocalOpcUa or (Endpoint <> PreviousOpcEndpoint) then
+    OptionsPage.Values[OptionUnencryptedOpcUa] := False;
+
+  OptionsPage.CheckListBox.ItemEnabled[OptionFirewall] := LanAvailable;
+  OptionsPage.CheckListBox.ItemEnabled[OptionLanHttp] := LanAvailable;
+  OptionsPage.CheckListBox.ItemEnabled[OptionUnencryptedOpcUa] := LocalOpcUa;
+  PreviousWebAddress := Address;
+  PreviousOpcEndpoint := Endpoint;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = OptionsPage.ID then
+    RefreshNetworkOptions;
+end;
+
+function InitialInputError: string;
+var
+  Address: string;
+begin
+  Address := Lowercase(Trim(SetupPage.Values[0]));
   if not IsLoopback(Address) and not ValidLanAddress(Address) then
-    RaiseException('Enter localhost, a loopback address, or a specific LAN IPv4 address.');
-  if not InRange(Trim(SetupPage.Values[1]), 65535) then
-    RaiseException('Enter a web port from 1 to 65535.');
-  if not InRange(Trim(SetupPage.Values[3]), 365) then
-    RaiseException('Enter a log retention period from 1 to 365 days.');
-  if PlcHost = '' then
-    RaiseException('Enter an opc.tcp:// endpoint with a host and port.');
-  if OptionsPage.Values[0] and not IsLoopback(PlcHost) and (PlcHost <> '[::1]') then
-    RaiseException('Unencrypted OPC UA requires a loopback endpoint.');
-  if not IsLoopback(Address) and not OptionsPage.Values[2] then
-    RaiseException('Explicitly allow LAN HTTP access or choose localhost.');
-  if IsLoopback(Address) and (OptionsPage.Values[1] or OptionsPage.Values[2]) then
-    RaiseException('The LAN and firewall options require a LAN listen address.');
+    Result := 'Enter localhost, a loopback address, or a specific LAN IPv4 address.'
+  else if not InRange(Trim(SetupPage.Values[1]), 65535) then
+    Result := 'Enter a web port from 1 to 65535.'
+  else if not InRange(Trim(SetupPage.Values[3]), 365) then
+    Result := 'Enter a log retention period from 1 to 365 days.'
+  else if EndpointHost(Trim(SetupPage.Values[2])) = '' then
+    Result := 'Enter an opc.tcp:// endpoint with a valid host and port.'
+  else
+    Result := '';
+end;
+
+function InitialSettingsError: string;
+begin
+  Result := InitialInputError;
+  if (Result = '') and ValidLanAddress(Lowercase(Trim(SetupPage.Values[0]))) and
+     not OptionsPage.Values[OptionLanHttp] then
+    Result := 'To publish to the LAN, select "Allow unauthenticated HTTP access from the LAN". For local access, go back and use localhost.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ErrorText: string;
 begin
-  Result := True;
-  if CurPageID <> OptionsPage.ID then
-    Exit;
-  try
-    ValidateInitialSettings;
-  except
-    MsgBox(GetExceptionMessage, mbError, MB_OK);
-    Result := False;
+  ErrorText := '';
+  if CurPageID = SetupPage.ID then
+    ErrorText := InitialInputError
+  else if CurPageID = OptionsPage.ID then
+  begin
+    RefreshNetworkOptions;
+    ErrorText := InitialSettingsError;
+  end;
+
+  Result := ErrorText = '';
+  if not Result then
+  begin
+    Log('Network settings validation: ' + ErrorText);
+    SuppressibleMsgBox(ErrorText, mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -265,7 +351,12 @@ begin
   try
     NewConfiguration := not FileExists(DataRoot + '\config\appsettings.json');
     if NewConfiguration then
-      ValidateInitialSettings;
+    begin
+      RefreshNetworkOptions;
+      Result := InitialSettingsError;
+      if Result <> '' then
+        Exit;
+    end;
     CheckPath(ExpandConstant('{commonappdata}\mono-tec'));
     CheckPath(ExpandConstant('{app}'));
     CheckPath(DataRoot);
@@ -312,7 +403,7 @@ begin
   if not IsLoopback(Address) then
     ReplaceSetting(Json, '"Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)),
       '"AllowInsecureLan": true, "Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)));
-  if not OptionsPage.Values[0] then
+  if not OptionsPage.Values[OptionUnencryptedOpcUa] then
   begin
     ReplaceSetting(Json, '"SecurityMode": "None"', '"SecurityMode": "SignAndEncrypt"');
     ReplaceSetting(Json, '"SecurityPolicy": "None"', '"SecurityPolicy": "Basic256Sha256"');
@@ -412,7 +503,7 @@ begin
     if NewConfiguration then
       WriteInitialSettings;
     StartService;
-    if NewConfiguration and OptionsPage.Values[1] then
+    if NewConfiguration and OptionsPage.Values[OptionFirewall] then
       AddFirewallRule;
   end;
 end;

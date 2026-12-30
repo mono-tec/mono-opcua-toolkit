@@ -103,7 +103,7 @@ ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
 | OPC UA 接続先 | `opc.tcp://localhost:4840` |
 | ログ保持日数 | 30日 |
 
-既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。同一 PC の KV-X500 シミュレータで暗号化なし・匿名接続を使う場合は、Installer でローカルシミュレータ向けの許可を明示的に選びます。選択しない場合の新規設定は `SignAndEncrypt / Basic256Sha256 / Anonymous` です。実機でユーザー認証を使う場合は後述のとおり設定します。
+既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。同一 PC の KV-X500 シミュレータで暗号化なし・匿名接続を使う場合は、Installer でローカルシミュレータ向けの許可を明示的に選びます。この選択肢は OPC UA 接続先がループバックの場合だけ有効で、Web の待受先とは独立しています。選択しない場合の新規設定は `SignAndEncrypt / Basic256Sha256 / Anonymous` です。実機でユーザー認証を使う場合は後述のとおり設定します。
 
 サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
 
@@ -134,7 +134,7 @@ Restart-Service MonoMaintOpcUa
 
 ### LAN 内へ公開する場合
 
-Installer で LAN に公開する場合は、Web 待受アドレスにその PC に割り当てられた IPv4 アドレスを入力して、**Allow unauthenticated HTTP access from the LAN** を選択します。例えば待受が `192.168.1.20`、ポートが `8080` の場合は、別端末から `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。この設定では、接続できる利用者が転送画面を操作できます。
+Installer で LAN に公開する場合は、Web 待受アドレスにその PC に割り当てられた IPv4 アドレスを入力して、**Allow unauthenticated HTTP access from the LAN** を選択します。localhost やループバックを指定すると、LAN HTTP とファイアウォールの項目は無効になり、チェックも解除されます。待受アドレスを変更した場合は LAN 公開の選択を確認し直してください。例えば待受が `192.168.1.20`、ポートが `8080` の場合は、別端末から `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。この設定では、接続できる利用者が転送画面を操作できます。
 
 **Add a Windows Firewall rule for the web TCP port** も選択すると、Installer が指定した待受アドレス・ポート宛ての TCP 受信ルール `mono-tec.MonoMaintOpcUa.Web` を登録します。接続元アドレスとネットワークプロファイルはともに Any です。既定の localhost 設定ではルールを追加しません。必要な接続元やプロファイルの制限は、導入先の Windows ファイアウォールで調整してください。
 
