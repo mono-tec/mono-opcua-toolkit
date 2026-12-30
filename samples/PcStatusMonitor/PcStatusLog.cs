@@ -9,7 +9,8 @@ internal static class PcStatusLog
     internal const int DefaultRetentionDays = 30;
     internal const string SettingsFileName = "logging.json";
 
-    internal static string DefaultDirectory(string stateDirectory) => Path.Combine(stateDirectory, "pki", "logs");
+    internal static string DefaultDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "mono-tec", "PcStatusMonitor", "logs");
 
     public static PcStatusLogSettings? ReadSettings(string path)
     {

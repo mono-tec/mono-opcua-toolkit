@@ -4,7 +4,7 @@
 
 Windows 時刻、サービス状態、ドライブ接続状態、および今後追加する監視項目を、同一のコンソールアプリで取得・送信する。タスクスケジューラが1分ごとに起動し、アプリは Run Once で処理して終了する。PLC の受信処理は Heartbeat の変化を毎スキャン確認する。
 
-ログ設定、設定ファイルの読み込みと配置、多重起動防止、タスクの登録・解除、インストーラは既存サンプルの方式を活用する。実行中に次の起動時刻を迎えた場合は新規起動をスキップし、手動起動との競合も既存の Mutex の方式で防ぐ。設定・制御ファイル・PKI はインストール先に配置する。既定ログ先は同じ階層の `pki/logs` とし、セットアップで変更できる。対象外は、秒単位の監視、アプリ内の周期タイマー、常駐実行、Windows サービス化、Continuous 方式とする。 [Windows アプリケーション管理サンプル](https://github.com/mono-tec/mono-sample-windows-app-management)
+ログ設定、設定ファイルの読み込みと配置、多重起動防止、タスクの登録・解除、インストーラは既存サンプルの方式を活用する。実行中に次の起動時刻を迎えた場合は新規起動をスキップし、手動起動との競合も既存の Mutex の方式で防ぐ。設定・制御ファイル・PKI は `%ProgramData%\mono-tec\PcStatusMonitor` 配下に配置する。既定ログ先は `%ProgramData%\mono-tec\PcStatusMonitor\logs` とし、セットアップで変更できる。対象外は、秒単位の監視、アプリ内の周期タイマー、常駐実行、Windows サービス化、Continuous 方式とする。 [Windows アプリケーション管理サンプル](https://github.com/mono-tec/mono-sample-windows-app-management)
 
 ## 監視プラグイン
 

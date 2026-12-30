@@ -21,14 +21,12 @@ static int Run(string[] args)
     }
 
     string? settingsFile = null;
-    string defaultLogDirectory = PcStatusLog.DefaultDirectory(AppContext.BaseDirectory);
     bool loggingReady = false;
     try
     {
         string config = Path.GetFullPath(args[1]);
         string configDirectory = Path.GetDirectoryName(config)!;
         string baseDirectory = Directory.GetParent(configDirectory)?.FullName ?? configDirectory;
-        defaultLogDirectory = PcStatusLog.DefaultDirectory(baseDirectory);
 
         settingsFile = Path.Combine(configDirectory, PcStatusLog.SettingsFileName);
         PcStatusLogSettings? logging = PcStatusLog.ReadSettings(settingsFile);
@@ -46,8 +44,8 @@ static int Run(string[] args)
         {
             int retentionDays = settings.LogRetentionDays is >= 1 and <= 365
                 ? settings.LogRetentionDays : PcStatusLog.DefaultRetentionDays;
-            settingsFile = defaultLogDirectory;
-            Log.Logger = PcStatusLog.Create(defaultLogDirectory, retentionDays);
+            settingsFile = PcStatusLog.DefaultDirectory;
+            Log.Logger = PcStatusLog.Create(PcStatusLog.DefaultDirectory, retentionDays);
             settingsFile = config;
             loggingReady = true;
         }
@@ -95,7 +93,7 @@ static int Run(string[] args)
         {
             try
             {
-                Log.Logger = PcStatusLog.Create(defaultLogDirectory, retentionDays: null);
+                Log.Logger = PcStatusLog.Create(PcStatusLog.DefaultDirectory, retentionDays: null);
             }
             catch (Exception logError) when (logError is IOException or UnauthorizedAccessException or ArgumentException)
             {

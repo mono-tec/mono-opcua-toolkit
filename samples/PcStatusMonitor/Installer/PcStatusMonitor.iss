@@ -42,23 +42,36 @@ function ReplaceFile(const ExistingFile, NewFile: string; Flags: Cardinal): Bool
 var
   LogDirectoryPage: TInputDirWizardPage;
   LogRetentionPage: TInputQueryWizardPage;
-  PreviousDefaultLogDirectory: string;
 
 function StateRoot(Param: string): string;
 begin
-  Result := WizardDirValue;
+  Result := ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor');
 end;
 
 function LegacyStateFile(RelativePath: string): string;
 begin
-  Result := ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\') + RelativePath;
+  Result := AddBackslash(WizardDirValue) + RelativePath;
+  if not FileExists(Result) then
+    Result := ExpandConstant('{autopf}\mono-tec\PcStatusMonitor\') + RelativePath;
+  if not FileExists(Result) then
+    Result := ExpandConstant('{autopf}\MonoTec\PcStatusMonitor\') + RelativePath;
   if not FileExists(Result) then
     Result := ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor\') + RelativePath;
 end;
 
 function DefaultLogDirectory: string;
 begin
-  Result := StateRoot('') + '\pki\logs';
+  Result := StateRoot('') + '\logs';
+end;
+
+function UsesLegacyDefaultLogDirectory(const Directory: string): Boolean;
+begin
+  Result :=
+    (CompareText(Directory, ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\logs')) = 0) or
+    (CompareText(Directory, ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor\logs')) = 0) or
+    (CompareText(Directory, AddBackslash(WizardDirValue) + 'pki\logs') = 0) or
+    (CompareText(Directory, ExpandConstant('{autopf}\mono-tec\PcStatusMonitor\pki\logs')) = 0) or
+    (CompareText(Directory, ExpandConstant('{autopf}\MonoTec\PcStatusMonitor\pki\logs')) = 0);
 end;
 
 function LogDirectory(Param: string): string;
@@ -73,27 +86,15 @@ begin
     'Use a dedicated local log folder. Setup grants Local Service modify access to this folder.',
     False, 'logs');
   LogDirectoryPage.Add('Log folder');
-  PreviousDefaultLogDirectory := DefaultLogDirectory;
-  LogDirectoryPage.Values[0] := GetPreviousData('LogDirectory', PreviousDefaultLogDirectory);
-  if (CompareText(LogDirectoryPage.Values[0], ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\logs')) = 0) or
-     (CompareText(LogDirectoryPage.Values[0], ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor\logs')) = 0) then
-    LogDirectoryPage.Values[0] := PreviousDefaultLogDirectory;
+  LogDirectoryPage.Values[0] := GetPreviousData('LogDirectory', DefaultLogDirectory);
+  if UsesLegacyDefaultLogDirectory(LogDirectoryPage.Values[0]) then
+    LogDirectoryPage.Values[0] := DefaultLogDirectory;
 
   LogRetentionPage := CreateInputQueryPage(LogDirectoryPage.ID, 'Log retention',
     'Choose how long to keep daily log files.',
     'Files are rotated daily. Enter a retention period from 1 to 365 days.');
   LogRetentionPage.Add('Keep logs for (days):', False);
   LogRetentionPage.Values[0] := GetPreviousData('LogRetentionDays', '30');
-end;
-
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if CurPageID = LogDirectoryPage.ID then
-  begin
-    if CompareText(LogDirectoryPage.Values[0], PreviousDefaultLogDirectory) = 0 then
-      LogDirectoryPage.Values[0] := DefaultLogDirectory;
-    PreviousDefaultLogDirectory := DefaultLogDirectory;
-  end;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -122,6 +123,7 @@ begin
     Exit;
   Root := StateRoot('');
   if AtOrBelow(Root, Directory) or
+    AtOrBelow(WizardDirValue, Directory) or AtOrBelow(Directory, WizardDirValue) or
     AtOrBelow(Directory, ExpandConstant('{win}')) or
     (AtOrBelow(Directory, Root) and (CompareText(Directory, DefaultLogDirectory) <> 0)) then
     Exit;

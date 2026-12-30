@@ -5,8 +5,8 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 ## インストール
 
 1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。プログラムの旧配置先から移設する場合は、アンインストールしてから新しい既定先へインストールしてください。
-2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定のログフォルダはインストール先の `pki\logs`、保持日数は30日です。
-3. インストール先の `config\appsettings.json` を管理者権限で編集します。移行時は、新しい配置先にファイルがない場合に限り、旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
+2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定のログフォルダは `%ProgramData%\mono-tec\PcStatusMonitor\logs`、保持日数は30日です。
+3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。制御ファイルと PKI も `%ProgramData%\mono-tec\PcStatusMonitor` 配下に配置します。移行時は、新しい配置先にファイルがない場合に限り、以前のインストール先または旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
 4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
 
 `DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。初回に配置する `appsettings.json` は、同じ PC の隔離された `Security None` の KV-X500 シミュレータ用です。`EndpointUrl` は `opc.tcp://localhost:4840`、`AllowUnencryptedLoopback` は `true`、`TimeoutSeconds` は `15` です。別 PC や実 PLC に接続する場合は、接続先を変更し、`AllowUnencryptedLoopback` を `false` にしたうえで、タスクの実行アカウントと PKI フォルダで OPC UA 証明書の信頼を設定します。更新時は既存の `appsettings.json` を引き継ぐため、運用中のファイルにこの設定を適用する場合は手動で編集します。
@@ -52,7 +52,7 @@ dotnet run --project tests/PcStatusChecks
 `config/appsettings.example.json` を実行用の `appsettings.json` にコピーして設定すれば、タスクを使わずに1回だけ実行できます。設定したログフォルダに書き込めるアカウントで実行してください。
 
 ```powershell
-dotnet run --project samples/PcStatusMonitor -- --config "$env:ProgramFiles\mono-tec\PcStatusMonitor\config\appsettings.json"
+dotnet run --project samples/PcStatusMonitor -- --config "$env:ProgramData\mono-tec\PcStatusMonitor\config\appsettings.json"
 ```
 
 [検証記録](../../docs/verification/pc-status-monitor.md)

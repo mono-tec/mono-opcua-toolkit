@@ -54,6 +54,9 @@ try
     Expect<ArgumentException>(() => PcStatusLog.ReadSettings(loggingFile));
     File.WriteAllText(loggingFile, JsonSerializer.Serialize(new PcStatusLogSettings("relative", 30)));
     Expect<ArgumentException>(() => PcStatusLog.ReadSettings(loggingFile));
+    Check(PcStatusLog.DefaultDirectory == Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "mono-tec", "PcStatusMonitor", "logs"),
+        "default logs are under the PC Status Monitor ProgramData directory");
     DateTime day = DateTime.Now.Date;
     string expired = Path.Combine(testLogs, FormattableString.Invariant($"pc-status-{day.AddDays(-40):yyyyMMdd}.log"));
     string recent = Path.Combine(testLogs, FormattableString.Invariant($"pc-status-{day.AddDays(-5):yyyyMMdd}.log"));
