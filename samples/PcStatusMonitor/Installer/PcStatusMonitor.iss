@@ -42,6 +42,7 @@ function ReplaceFile(const ExistingFile, NewFile: string; Flags: Cardinal): Bool
 var
   LogDirectoryPage: TInputDirWizardPage;
   LogRetentionPage: TInputQueryWizardPage;
+  WizardReady: Boolean;
 
 function StateRoot(Param: string): string;
 begin
@@ -50,9 +51,14 @@ end;
 
 function LegacyStateFile(RelativePath: string): string;
 begin
-  Result := AddBackslash(WizardDirValue) + RelativePath;
-  if not FileExists(Result) then
-    Result := ExpandConstant('{autopf}\mono-tec\PcStatusMonitor\') + RelativePath;
+  // External file sources may be expanded before InitializeWizard.
+  if WizardReady then
+  begin
+    Result := AddBackslash(WizardDirValue) + RelativePath;
+    if FileExists(Result) then
+      Exit;
+  end;
+  Result := ExpandConstant('{autopf}\mono-tec\PcStatusMonitor\') + RelativePath;
   if not FileExists(Result) then
     Result := ExpandConstant('{autopf}\MonoTec\PcStatusMonitor\') + RelativePath;
   if not FileExists(Result) then
@@ -81,6 +87,7 @@ end;
 
 procedure InitializeWizard;
 begin
+  WizardReady := True;
   LogDirectoryPage := CreateInputDirPage(wpSelectDir, 'Log folder',
     'Choose the Serilog output folder.',
     'Use a dedicated local log folder. Setup grants Local Service modify access to this folder.',
