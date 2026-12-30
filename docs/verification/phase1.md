@@ -27,3 +27,17 @@
 - ダミーの単一変数と配列を公開し、NodeId、DataType、ValueRank、読み書き権限と結果の StatusCode を取得する。書き込みの可否や配列・構造体の表現は、公開資料からシミュレータでの対応を確認できていないため保留。
 - 接続先停止と再起動を含む試験で、通信エラー、再接続、タイムアウトの挙動を採取する。
 - シミュレータの版と設定を添えて [KV STUDIO 確認手順](../../plc/Keyence/KV8000/README.md) の実測結果を追記する。Phase 2 は基本通信が成立してから進める。
+
+## KV-X500 公開グローバル変数の確認（2026-12-30 共有）
+
+管理者が KV-X500 シミュレータで `BrowseVariables` を実行し、公開5変数の名前空間 URI 付き NodeId とデータ型を確認しました。ReadWriteVariables と PC Status Monitor の設定例に反映済みです。
+
+| 変数 | 名前空間 URI 付き NodeId | 型 |
+| --- | --- | --- |
+| `auPcDateTime` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=auPcDateTime` | UInt16[] (8) |
+| `uPcStatus` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatus` | UInt16 |
+| `uPcStatusEnable` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusEnable` | UInt16 |
+| `uPcStatusError` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusError` | UInt16 |
+| `bPcHeartbeat` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=bPcHeartbeat` | Boolean |
+
+単一／一括 Write、読み戻し、Heartbeat による PLC 側受信確定は検証待ちです。PC Status Monitor の `DateTimeLayout` は添字順が確定するまで空欄です。 [PR #11](https://github.com/mono-tec/mono-lib-opcua-client/pull/11) · [Issue #1](https://github.com/mono-tec/mono-lib-opcua-client/issues/1) · [Issue #3](https://github.com/mono-tec/mono-lib-opcua-client/issues/3)

@@ -1,0 +1,141 @@
+using MonoTec.OpcUa.Client;
+
+namespace ReadWriteVariables;
+
+internal interface IVariableSession
+{
+    Task<OpcUaReadResult> ReadAsync(string nodeId);
+    Task<IReadOnlyList<OpcUaReadResult>> ReadManyAsync(IReadOnlyList<string> nodeIds);
+    Task<OpcUaStatus> WriteAsync(OpcUaWriteRequest request);
+    Task<OpcUaStatus> WriteHeartbeatAsync(string nodeId, bool value);
+    Task<IReadOnlyList<OpcUaStatus>> WriteManyAsync(IReadOnlyList<OpcUaWriteRequest> requests);
+}
+
+internal sealed class VariableSession(OpcUaClientSession session) : IVariableSession
+{
+    public Task<OpcUaReadResult> ReadAsync(string nodeId) => session.ReadAsync(nodeId);
+
+    public Task<IReadOnlyList<OpcUaReadResult>> ReadManyAsync(IReadOnlyList<string> nodeIds) =>
+        session.ReadManyAsync(nodeIds);
+
+    public Task<OpcUaStatus> WriteAsync(OpcUaWriteRequest request) => session.WriteAsync(request);
+
+    public Task<OpcUaStatus> WriteHeartbeatAsync(string nodeId, bool value) => session.WriteAsync(new OpcUaWriteRequest(nodeId, value));
+
+    public Task<IReadOnlyList<OpcUaStatus>> WriteManyAsync(IReadOnlyList<OpcUaWriteRequest> requests) =>
+        session.WriteAsync(requests);
+}
+
+internal static class Verification
+{
+    public static async Task RunAsync(IVariableSession session, Settings settings, StepLog log)
+    {
+        string[] ids = Settings.Names.Select(name => settings.Nodes[name]).ToArray();
+        string[] payloadIds = ids[..^1];
+        var single = new OpcUaReadResult[ids.Length];
+
+        // 書き込みを有効にしていても、単一・一括の読み取りを先に確認する。
+        for (int index = 0; index < ids.Length; index++)
+        {
+            string nodeId = ids[index];
+            single[index] = await log.RunAsync($"Read {Settings.Names[index]}", () => session.ReadAsync(nodeId));
+        }
+
+        var batch = await log.RunAsync("Batch read", () => session.ReadManyAsync(ids));
+        CheckReads(single, Settings.Names, log);
+        CheckReads(batch, Settings.Names, log);
+        if (!settings.EnableWrites)
+        {
+            log.Line("Read-only verification complete.");
+            return;
+        }
+
+        TestValues payload = settings.TestValues!;
+        OpcUaWriteRequest[] requests = payload.ToWrites(payloadIds);
+        var payloadNames = Settings.Names.Take(requests.Length).ToArray();
+        if (settings.UseBatchWrite)
+        {
+            var results = await log.RunAsync("Batch write payload", () => session.WriteManyAsync(requests));
+            if (results.Count != requests.Length)
+                throw new VerificationException("Unexpected number of payload write results.");
+            for (int index = 0; index < requests.Length; index++)
+                log.Status(payloadNames[index], results[index]);
+            if (results.Any(status => !status.IsGood))
+                throw new VerificationException("Payload write failed; Heartbeat was not written. Some values may have changed.");
+        }
+        else
+        {
+            for (int index = 0; index < requests.Length; index++)
+            {
+                OpcUaWriteRequest item = requests[index];
+                string name = payloadNames[index];
+                var status = await log.RunAsync($"Write {name}", () => session.WriteAsync(item));
+                log.Status(name, status);
+                if (!status.IsGood)
+                    throw new VerificationException($"Write failed for {name}; Heartbeat was not written. Earlier values may have changed.");
+            }
+        }
+
+        var readBack = await log.RunAsync("Read back payload", () => session.ReadManyAsync(payloadIds));
+        CheckReads(readBack, payloadNames, log);
+        object[] expected = payload.ToPayload();
+        for (int index = 0; index < expected.Length; index++)
+        {
+            bool equal = expected[index] is ushort[] array && readBack[index].Value is ushort[] actual
+                ? array.SequenceEqual(actual)
+                : Equals(expected[index], readBack[index].Value);
+            if (!equal)
+                throw new VerificationException($"Readback mismatch for {payloadNames[index]}; Heartbeat was not written.");
+        }
+
+        // 4項目の書き込みと読み戻しが成功した後にだけ受信確定を要求する。
+        string heartbeatId = ids[^1];
+        var current = await log.RunAsync("Read Heartbeat before toggle", () => session.ReadAsync(heartbeatId));
+        CheckReads([current], [Settings.HeartbeatName], log);
+        bool desired = !(bool)current.Value!;
+        OpcUaStatus result;
+        try
+        {
+            result = await log.RunAsync("Write Heartbeat", () => session.WriteHeartbeatAsync(heartbeatId, desired));
+        }
+        catch (Exception ex) when (ex is OpcUaOperationException or OperationCanceledException or TimeoutException)
+        {
+            throw new VerificationException("Heartbeat write outcome is unknown. This run will not retry.");
+        }
+
+        log.Status(Settings.HeartbeatName, result);
+        if (!result.IsGood)
+            throw new VerificationException("Heartbeat write did not return Good.");
+
+        var confirmed = await log.RunAsync("Read back Heartbeat", () => session.ReadAsync(heartbeatId));
+        CheckReads([confirmed], [Settings.HeartbeatName], log);
+        if (!Equals(desired, confirmed.Value))
+            throw new VerificationException("Heartbeat readback did not match the requested value.");
+
+        log.Line("Payload and Heartbeat readback verified. Check the received values in KV STUDIO.");
+    }
+
+    private static void CheckReads(IReadOnlyList<OpcUaReadResult> items, IReadOnlyList<string> names, StepLog log)
+    {
+        if (items.Count != names.Count)
+            throw new VerificationException("Unexpected number of read results.");
+
+        bool allValid = true;
+        for (int index = 0; index < items.Count; index++)
+        {
+            var result = items[index];
+            string name = names[index];
+            log.Status(name, result.Status, result.Value);
+            allValid &= result.Status.IsGood && (name switch
+            {
+                Settings.DateTimeName => result.Value is ushort[] { Length: 8 },
+                Settings.HeartbeatName => result.Value is bool,
+                _ => result.Value is ushort
+            });
+        }
+        if (!allValid)
+            throw new VerificationException("A read returned a non-Good status or an unexpected data type or array length.");
+    }
+}
+
+internal sealed class VerificationException(string message) : Exception(message);

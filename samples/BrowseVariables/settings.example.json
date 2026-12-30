@@ -1,0 +1,11 @@
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://localhost:4840",
+    "AllowUnencryptedLoopback": true,
+    "TimeoutSeconds": 120
+  },
+  "PlcBrowseName": "PLC",
+  "PlcNodeId": null,
+  "MaxDepth": 8,
+  "MaxBrowseNodes": 500
+}

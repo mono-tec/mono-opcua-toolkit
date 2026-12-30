@@ -4,7 +4,7 @@ using Opc.Ua.Client;
 namespace MonoTec.OpcUa.Client;
 
 /// <summary>Owns a session and serializes requests with close and disposal.</summary>
-public sealed class OpcUaClientSession : IAsyncDisposable
+public sealed partial class OpcUaClientSession : IAsyncDisposable
 {
     private readonly ManagedSession session;
     private readonly TimeSpan timeout;
@@ -23,13 +23,7 @@ public sealed class OpcUaClientSession : IAsyncDisposable
         string nodeId, CancellationToken cancellationToken = default) =>
         RunAsync<IReadOnlyList<OpcUaBrowseReference>>("Browse", async token =>
         {
-            var browser = new Browser(session)
-            {
-                ReferenceTypeId = ReferenceTypeIds.HierarchicalReferences,
-                BrowseDirection = BrowseDirection.Forward,
-                IncludeSubtypes = true,
-                ContinueUntilDone = true
-            };
+            var browser = CreateHierarchicalBrowser();
 
             var references = await browser.BrowseAsync(ResolveNodeId(nodeId), token).ConfigureAwait(false);
             var results = new List<OpcUaBrowseReference>();

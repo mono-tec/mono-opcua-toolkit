@@ -4,6 +4,8 @@ FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 
 
 - `src/MonoTec.OpcUa.Client` に共通の接続設定、SDK 登録、セッション開始・切断、Browse、単一 Read を収録。
 - `samples/BasicConnection` はセッションを開き、Objects 直下を一覧表示し、指定ノードを読み取り、セッションを閉じます。
+- [BrowseVariables: PLC 公開変数の NodeId 検索](samples/BrowseVariables/README.md)
+- [ReadWriteVariables: PLC 変数の Read／Write 検証](samples/ReadWriteVariables/README.md)
 - [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
 - [SDK 選定と検証結果](docs/verification/phase1.md)
 
