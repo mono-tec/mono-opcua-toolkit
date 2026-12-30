@@ -21,12 +21,14 @@ static int Run(string[] args)
     }
 
     string? settingsFile = null;
+    string defaultLogDirectory = PcStatusLog.DefaultDirectory(AppContext.BaseDirectory);
     bool loggingReady = false;
     try
     {
         string config = Path.GetFullPath(args[1]);
         string configDirectory = Path.GetDirectoryName(config)!;
         string baseDirectory = Directory.GetParent(configDirectory)?.FullName ?? configDirectory;
+        defaultLogDirectory = PcStatusLog.DefaultDirectory(baseDirectory);
 
         settingsFile = Path.Combine(configDirectory, PcStatusLog.SettingsFileName);
         PcStatusLogSettings? logging = PcStatusLog.ReadSettings(settingsFile);
@@ -44,8 +46,8 @@ static int Run(string[] args)
         {
             int retentionDays = settings.LogRetentionDays is >= 1 and <= 365
                 ? settings.LogRetentionDays : PcStatusLog.DefaultRetentionDays;
-            settingsFile = PcStatusLog.DefaultDirectory;
-            Log.Logger = PcStatusLog.Create(PcStatusLog.DefaultDirectory, retentionDays);
+            settingsFile = defaultLogDirectory;
+            Log.Logger = PcStatusLog.Create(defaultLogDirectory, retentionDays);
             settingsFile = config;
             loggingReady = true;
         }
@@ -93,7 +95,7 @@ static int Run(string[] args)
         {
             try
             {
-                Log.Logger = PcStatusLog.Create(PcStatusLog.DefaultDirectory, retentionDays: null);
+                Log.Logger = PcStatusLog.Create(defaultLogDirectory, retentionDays: null);
             }
             catch (Exception logError) when (logError is IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -105,7 +107,7 @@ static int Run(string[] args)
     }
     catch (Exception ex)
     {
-        string detail = ex is DeliveryException or OpcUaOperationException ? ex.Message : ex.GetType().Name;
+        string detail = ex is DeliveryException or OpcUaOperationException or OperationCanceledException ? ex.Message : ex.GetType().Name;
         Console.Error.WriteLine(detail);
         Log.Error("Delivery failed: {Detail}", detail);
         return 1;
@@ -129,8 +131,19 @@ static async Task RunOnceAsync(AppSettings settings, DateTimeField[] timeLayout,
         if (result.State == ProbeState.Error) Log.Warning("Monitor bit {Bit} failed ({ErrorCode}).", bit, result.ErrorCode);
     }, TimeSpan.FromSeconds(2), budget.Token);
     ushort[] time = LocalClockWords.Encode(TimeProvider.System.GetLocalNow(), timeLayout);
-    Log.Information("Opening OPC UA session.");
-    await using OpcUaClientSession session = await provider.GetRequiredService<OpcUaClient>().ConnectAsync(budget.Token);
+    string security = settings.Connection.AllowUnencryptedLoopback ? "None" : "SignAndEncrypt / Basic256Sha256";
+    Log.Information("Opening OPC UA session with security {Security} and PKI folder {PkiDirectory}.", security, pkiRoot);
+    OpcUaClientSession openSession;
+    try
+    {
+        openSession = await provider.GetRequiredService<OpcUaClient>().ConnectAsync(budget.Token);
+    }
+    catch (InvalidOperationException ex)
+    {
+        throw new DeliveryException($"OPC UA session open failed ({security}): {ex.Message}", ex);
+    }
+
+    await using OpcUaClientSession session = openSession;
     Log.Information("OPC UA session opened.");
     try
     {

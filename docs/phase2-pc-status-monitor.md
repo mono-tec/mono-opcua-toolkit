@@ -4,7 +4,7 @@
 
 Windows 時刻、サービス状態、ドライブ接続状態、および今後追加する監視項目を、同一のコンソールアプリで取得・送信する。タスクスケジューラが1分ごとに起動し、アプリは Run Once で処理して終了する。PLC の受信処理は Heartbeat の変化を毎スキャン確認する。
 
-ログ設定、設定ファイルの読み込みと配置、多重起動防止、タスクの登録・解除、インストーラは既存サンプルの方式を活用する。実行中に次の起動時刻を迎えた場合は新規起動をスキップし、手動起動との競合も既存の Mutex の方式で防ぐ。ProgramData 配下に設定・ログ・制御ファイルを配置する。対象外は、秒単位の監視、アプリ内の周期タイマー、常駐実行、Windows サービス化、Continuous 方式とする。 [Windows アプリケーション管理サンプル](https://github.com/mono-tec/mono-sample-windows-app-management)
+ログ設定、設定ファイルの読み込みと配置、多重起動防止、タスクの登録・解除、インストーラは既存サンプルの方式を活用する。実行中に次の起動時刻を迎えた場合は新規起動をスキップし、手動起動との競合も既存の Mutex の方式で防ぐ。設定・制御ファイル・PKI はインストール先に配置する。既定ログ先は同じ階層の `pki/logs` とし、セットアップで変更できる。対象外は、秒単位の監視、アプリ内の周期タイマー、常駐実行、Windows サービス化、Continuous 方式とする。 [Windows アプリケーション管理サンプル](https://github.com/mono-tec/mono-sample-windows-app-management)
 
 ## 監視プラグイン
 
@@ -21,7 +21,7 @@ JSON で最大16項目を指定する。各項目は `Type`、`Bit`、`Enabled` 
 
 | 変数 | PLC | C# | OPC UA | 内容 |
 | --- | --- | --- | --- | --- |
-| `auPcDateTime` | `ARRAY[0..7] OF UINT` | `ushort[8]` | `UInt16` の1次元配列 | 1分ごとに取得した Windows ローカル時刻。添字と項目の対応は確認待ち。確定した順序を `DateTimeLayout` に指定する |
+| `auPcDateTime` | `ARRAY[0..7] OF UINT` | `ushort[8]` | `UInt16` の1次元配列 | 1分ごとに取得した Windows ローカル時刻。サンプルの添字順は年・月・日・時・分・秒・0・0。接続先に合わせて `DateTimeLayout` で変更できる |
 | `uPcStatus` | `UINT` | `ushort` | `UInt16` | ON の監視項目 |
 | `uPcStatusEnable` | `UINT` | `ushort` | `UInt16` | 有効な監視項目 |
 | `uPcStatusError` | `UINT` | `ushort` | `UInt16` | 状態取得に失敗した監視項目 |

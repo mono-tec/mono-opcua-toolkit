@@ -23,6 +23,8 @@ Name: "{code:StateRoot}\pki"; Flags: uninsneveruninstall
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "TaskMaster.xml"; Flags: dontcopy
+Source: "{code:LegacyStateFile|config\appsettings.json}"; DestDir: "{code:StateRoot}\config"; DestName: "appsettings.json"; Flags: external skipifsourcedoesntexist onlyifdoesntexist uninsneveruninstall
+Source: "{code:LegacyStateFile|control\stop-request.flag}"; DestDir: "{code:StateRoot}\control"; DestName: "stop-request.flag"; Flags: external skipifsourcedoesntexist onlyifdoesntexist uninsneveruninstall
 Source: "..\config\appsettings.example.json"; DestDir: "{code:StateRoot}\config"; DestName: "appsettings.json"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Code]
@@ -40,16 +42,23 @@ function ReplaceFile(const ExistingFile, NewFile: string; Flags: Cardinal): Bool
 var
   LogDirectoryPage: TInputDirWizardPage;
   LogRetentionPage: TInputQueryWizardPage;
+  PreviousDefaultLogDirectory: string;
 
 function StateRoot(Param: string): string;
-var
-  LegacyRoot: string;
 begin
-  Result := ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor');
-  LegacyRoot := ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor');
-  if not FileExists(Result + '\config\appsettings.json') and
-    FileExists(LegacyRoot + '\config\appsettings.json') then
-    Result := LegacyRoot;
+  Result := WizardDirValue;
+end;
+
+function LegacyStateFile(RelativePath: string): string;
+begin
+  Result := ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\') + RelativePath;
+  if not FileExists(Result) then
+    Result := ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor\') + RelativePath;
+end;
+
+function DefaultLogDirectory: string;
+begin
+  Result := StateRoot('') + '\pki\logs';
 end;
 
 function LogDirectory(Param: string): string;
@@ -64,14 +73,27 @@ begin
     'Use a dedicated local log folder. Setup grants Local Service modify access to this folder.',
     False, 'logs');
   LogDirectoryPage.Add('Log folder');
-  LogDirectoryPage.Values[0] := GetPreviousData('LogDirectory',
-    ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\logs'));
+  PreviousDefaultLogDirectory := DefaultLogDirectory;
+  LogDirectoryPage.Values[0] := GetPreviousData('LogDirectory', PreviousDefaultLogDirectory);
+  if (CompareText(LogDirectoryPage.Values[0], ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\logs')) = 0) or
+     (CompareText(LogDirectoryPage.Values[0], ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor\logs')) = 0) then
+    LogDirectoryPage.Values[0] := PreviousDefaultLogDirectory;
 
   LogRetentionPage := CreateInputQueryPage(LogDirectoryPage.ID, 'Log retention',
     'Choose how long to keep daily log files.',
     'Files are rotated daily. Enter a retention period from 1 to 365 days.');
   LogRetentionPage.Add('Keep logs for (days):', False);
   LogRetentionPage.Values[0] := GetPreviousData('LogRetentionDays', '30');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = LogDirectoryPage.ID then
+  begin
+    if CompareText(LogDirectoryPage.Values[0], PreviousDefaultLogDirectory) = 0 then
+      LogDirectoryPage.Values[0] := DefaultLogDirectory;
+    PreviousDefaultLogDirectory := DefaultLogDirectory;
+  end;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -87,10 +109,10 @@ end;
 
 function ValidateLogSettings: string;
 var
-  RawPath, Directory, Root, InstallDirectory: string;
+  RawPath, Directory, Root: string;
   RetentionDays: Integer;
 begin
-  Result := 'Enter a dedicated local log folder, such as C:\ProgramData\mono-tec\PcStatusMonitor\logs.';
+  Result := 'Enter a dedicated local log folder, such as ' + DefaultLogDirectory + '.';
   RawPath := Trim(LogDirectoryPage.Values[0]);
   if (Length(RawPath) < 4) or (Copy(RawPath, 2, 2) <> ':\') or
     (Pos('"', RawPath) <> 0) or (Pos(':', Copy(RawPath, 3, Length(RawPath))) <> 0) then
@@ -99,12 +121,9 @@ begin
   if Length(Directory) < 4 then
     Exit;
   Root := StateRoot('');
-  InstallDirectory := WizardDirValue;
-  if AtOrBelow(Root, Directory) or AtOrBelow(InstallDirectory, Directory) or
-    AtOrBelow(Directory, InstallDirectory) or
+  if AtOrBelow(Root, Directory) or
     AtOrBelow(Directory, ExpandConstant('{win}')) or
-    AtOrBelow(Directory, Root + '\config') or AtOrBelow(Directory, Root + '\control') or
-    AtOrBelow(Directory, Root + '\pki') then
+    (AtOrBelow(Directory, Root) and (CompareText(Directory, DefaultLogDirectory) <> 0)) then
     Exit;
   RetentionDays := StrToIntDef(Trim(LogRetentionPage.Values[0]), 0);
   if (RetentionDays < 1) or (RetentionDays > 365) then
@@ -159,13 +178,15 @@ begin
   if Result <> '' then
     Exit;
   Root := StateRoot('');
-  SetArrayLength(Paths, 6);
+  SetArrayLength(Paths, 8);
   Paths[0] := Root + '\config\appsettings.json';
   Paths[1] := Root + '\config\logging.json';
   Paths[2] := Root + '\control';
   Paths[3] := Root + '\pki';
   Paths[4] := LogDirectory('');
   Paths[5] := Root + '\config\logging.json.tmp';
+  Paths[6] := LegacyStateFile('config\appsettings.json');
+  Paths[7] := LegacyStateFile('control\stop-request.flag');
   for Index := 0 to GetArrayLength(Paths) - 1 do
   begin
     Result := CheckDataPath(Paths[Index]);

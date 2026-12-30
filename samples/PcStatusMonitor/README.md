@@ -4,14 +4,14 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 ## インストール
 
-1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。更新時は以前のインストール先を引き継ぎます。旧パスから移設する場合は、アンインストールしてから新しい既定先へインストールしてください。ProgramData の設定、ログ、PKI は引き継がれます。
-2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定の保存先は `C:\ProgramData\mono-tec\PcStatusMonitor\logs`、保持日数は30日です。
-3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。従来の `%ProgramData%\MonoTec\PcStatusMonitor\config\appsettings.json` が存在し、新しい配置先に設定がない場合は、従来のデータ配置先を使います。PLC のエンドポイントと5変数の NodeId を確認し、`DateTimeLayout` に `auPcDateTime[0..7]` と同じ順序で8項目を指定します。サンプルでは配列順を空にしているため、入力するまで通信を開始できません。
-4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。 旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
+1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。プログラムの旧配置先から移設する場合は、アンインストールしてから新しい既定先へインストールしてください。
+2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定のログフォルダはインストール先の `pki\logs`、保持日数は30日です。
+3. インストール先の `config\appsettings.json` を管理者権限で編集します。移行時は、新しい配置先にファイルがない場合に限り、旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
+4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
 
-`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。KV-X500 シミュレータを同じ PC で使用するときは、必要に応じて `Connection.AllowUnencryptedLoopback` を `true` に設定します。実機で暗号化を用いる場合は、タスクの実行アカウントで OPC UA 証明書の信頼が設定されていることを確認してください。
+`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。同じ PC の隔離された `Security None` の KV-X500 シミュレータを使用するときは、`Connection.EndpointUrl` を `opc.tcp://localhost:4840` にし、`Connection.AllowUnencryptedLoopback` を `true` に設定します。別 PC や実 PLC の接続では、タスクの実行アカウントと新しい PKI フォルダで OPC UA 証明書の信頼を設定します。
 
-タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。ProgramData の設定、ログ、PKI は保持します。
+タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI はアンインストール後も保持します。
 
 ## 外付け HDD の設定
 
@@ -30,7 +30,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 ## ログと終了コード
 
-Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各ノードの書き込み結果、Heartbeat の読み書き、切断の OPC UA ステータスと異常を記録します。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。ログが見つからない場合は、タスクの「状態」「前回の実行結果」「操作」の `--config` パスを確認します。旧インストールからの更新では旧配置先のパスが指定される場合があります。`DateTimeLayout` が空のときはエラー `2` で終了します。
+Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各ノードの書き込み結果、Heartbeat の読み書き、切断の OPC UA ステータスと異常を記録します。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。ログが見つからない場合は、タスクの「状態」「前回の実行結果」「操作」の `--config` パスを確認します。`Opening OPC UA session` の次に接続エラーが出る場合は、ログに記録されたセキュリティポリシーと接続先の設定を照合します。`DateTimeLayout` が空のときはエラー `2` で終了します。
 
 | コード | 意味 |
 | --- | --- |
@@ -49,10 +49,10 @@ dotnet publish samples/PcStatusMonitor -c Release -r win-x64 --self-contained tr
 dotnet run --project tests/PcStatusChecks
 ```
 
-`config/appsettings.example.json` を実行用の `appsettings.json` にコピーして設定すれば、タスクを使わずに1回だけ実行できます。ProgramData のログフォルダに書き込めるアカウントで実行してください。
+`config/appsettings.example.json` を実行用の `appsettings.json` にコピーして設定すれば、タスクを使わずに1回だけ実行できます。設定したログフォルダに書き込めるアカウントで実行してください。
 
 ```powershell
-dotnet run --project samples/PcStatusMonitor -- --config "$env:ProgramData\mono-tec\PcStatusMonitor\config\appsettings.json"
+dotnet run --project samples/PcStatusMonitor -- --config "$env:ProgramFiles\mono-tec\PcStatusMonitor\config\appsettings.json"
 ```
 
 [検証記録](../../docs/verification/pc-status-monitor.md)
