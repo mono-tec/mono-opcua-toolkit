@@ -13,53 +13,62 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI はアンインストール後も保持します。
 
-## OPC UA の暗号化とユーザー認証
+## OPC UA の接続設定
 
-新規インストールの `config/appsettings.json` は、同一 PC の検証用サーバーに `SignAndEncrypt`、`Basic256Sha256`、`UserName` で接続する設定です。更新インストールでは既存の `appsettings.json` が優先されるため、以前の設定を使っている端末では管理者権限で `Connection` を編集します。
+### ローカルシミュレータ
+
+新規インストール時の `appsettings.json` は、同じ PC 上の KV-STUDIO シミュレータ用です。`Connection` は次の設定です。シミュレータでの検証では、暗号化やユーザー認証を使用できない可能性があります。暗号化なし・匿名認証での接続は、隔離されたローカルシミュレータでの検証に限ります。
 
 ```json
 {
   "Connection": {
     "EndpointUrl": "opc.tcp://localhost:4840",
     "TimeoutSeconds": 15,
-    "SecurityMode": "SignAndEncrypt",
-    "SecurityPolicy": "Basic256Sha256",
-    "AuthenticationMode": "UserName",
-    "UserName": "opcua_client",
-    "Password": "<検証用ユーザーに設定したパスワード>"
+    "SecurityMode": "None",
+    "SecurityPolicy": "None",
+    "AuthenticationMode": "Anonymous",
+    "AllowUnencryptedLoopback": true
   }
 }
 ```
 
-インストーラ同梱のユーザー名とパスワードは公開検証用です。実運用では専用の認証情報に変更してください。`AuthenticationMode` が `Anonymous` の場合、`UserName` と `Password` は省略できます。従来の `AllowUnencryptedLoopback` はループバックでの匿名検証に使用できます。`UserName` には `SignAndEncrypt` が必要です。
+時刻配列 `DateTimeLayout` の初期値は `［年、月、日、時、分、秒、0、0］` の順です。更新インストールでは既存の `appsettings.json` が保持されます。
 
-1. KV STUDIO の OPC UA サーバー設定で、対象ポートの `Basic256Sha256 / SignAndEncrypt` を有効にし、ユーザー認証と検証用ユーザーを設定します。接続先が現在の KV-X500 シミュレータであることを確認し、変更した設定をシミュレータに反映します。
-2. PC Status Monitor のタスクを実行します。初回の接続処理では SDK が `%ProgramData%\mono-tec\PcStatusMonitor\pki` にクライアント証明書を作成します。`pki\certs` に生成されたクライアントの公開証明書（`.der`）をサーバー側で信頼登録します。サーバーの公開証明書は、指紋を別経路で照合して `pki\trusted\certs` に配置します。`pki\private` は秘密鍵の保管場所です。インストーラは設定と PKI のアクセス権を管理者・SYSTEM・Local Service に付与し、更新時は既存ファイルを保持します。
-3. タスクを再実行し、`OPC UA discovered endpoint` と `OPC UA session opened` を確認します。公開エンドポイントのアドレス・モード・ポリシー・認証方式が記録されます。パスワードと秘密鍵はログに含まれません。
+### 実機
 
-| ログの結果 | 切り分け |
+実機では、`EndpointUrl` を PLC の接続先に変更し、`SecurityMode` を `SignAndEncrypt`、`SecurityPolicy` を `Basic256Sha256`、`AuthenticationMode` を `UserName`、`AllowUnencryptedLoopback` を `false` に設定します。PLC に登録した `UserName` と `Password` を指定してください。暗号化通信とユーザー認証は実機検証で確認します。
+
+1. KV STUDIO の OPC UA サーバー設定で `Basic256Sha256 / SignAndEncrypt` とユーザー名認証を有効にします。
+2. PC Status Monitor のタスクを実行します。初回の接続処理では SDK が `%ProgramData%\mono-tec\PcStatusMonitor\pki` にクライアント証明書を作成します。`pki\certs` の公開証明書（`.der`）を PLC 側で信頼登録します。サーバーの公開証明書は指紋を別経路で照合して `pki\trusted\certs` に配置します。`pki\private` にある秘密鍵はクライアントで管理します。
+3. タスクを再実行し、`OPC UA discovered endpoint` と `OPC UA session opened` を確認します。公開エンドポイントのモード、ポリシー、認証方式をログで確認できます。
+
+| ログの結果 | 確認する設定 |
 | --- | --- |
-| `None / None` だけが公開される | 設定の反映先、対象ポート、シミュレータと KV STUDIO のバージョンを確認します。実機とシミュレータの公開内容は実際の一覧で比較します。 |
-| `SignAndEncrypt / Basic256Sha256` はあるが `UserName` がない | サーバー側のユーザー名認証の設定と設定反映を確認します。 |
-| 3条件が一致するが `BadCertificateUntrusted` などが出る | クライアント／サーバー双方の信頼設定、証明書の有効期限、サーバー証明書と接続先のホスト名を確認します。 |
-| `BadIdentityTokenRejected` や `BadUserAccessDenied` が出る | ユーザー名とパスワード、ユーザーのアクセス権を確認します。 |
+| `None / None` だけが公開される | エンドポイント URL、対象ポート、実機へのセキュリティ設定の反映 |
+| `SignAndEncrypt / Basic256Sha256` はあるが `UserName` がない | 実機のユーザー名認証 |
+| 条件は一致するが `BadCertificateUntrusted` などが出る | 双方の証明書の信頼、有効期限、サーバー証明書と接続先のホスト名 |
+| `BadIdentityTokenRejected` や `BadUserAccessDenied` が出る | 認証情報とユーザーのアクセス権 |
 
-一致するエンドポイントがなければ、その回の処理は接続を中止します。
+アプリは設定に一致するエンドポイントを選びます。一致する候補がなければ接続を終了し、暗号化なしには自動で切り替えません。パスワードと秘密鍵はログに出力しません。
 
-## 外付け HDD の設定
+## 監視項目の設定
 
-タスクを無効にし、処理が終わってから `appsettings.json` の `Monitors` 内にある `DriveMonitor` 項目を編集します。例は外付け HDD が `E:` に割り当てられ、ビット1が空いている場合です。`DriveLetter` にはコロンやバックスラッシュを付けず、1文字を指定します。
+管理者権限で `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を開き、`Monitors` 内の項目を編集してください。保存した設定は **次回の定期実行**から読み込まれます。
+
+- `Enabled` を `true` にすると監視し、`false` にすると無効になります。サンプルの監視項目は初期状態では無効です。
+- `WindowsServiceMonitor` の `Settings.ServiceName` に Windows のサービス名を指定します。PostgreSQL の設定例は `postgresql-x64-17` です。
+- `DriveMonitor` の `Settings.DriveLetter` に監視するドライブ文字を1文字で指定します。`E:` を監視する場合は `E` と入力します。
 
 ```json
 {
-  "Type": "DriveMonitor",
-  "Bit": 1,
-  "Enabled": true,
-  "Settings": { "DriveLetter": "E" }
+  "Monitors": [
+    { "Type": "WindowsServiceMonitor", "Bit": 0, "Enabled": true, "Settings": { "ServiceName": "postgresql-x64-17" } },
+    { "Type": "DriveMonitor", "Bit": 1, "Enabled": true, "Settings": { "DriveLetter": "E" } }
+  ]
 }
 ```
 
-タスクを再度有効にし、接続・取り外し後の次回実行で結果を確認します。設定したドライブが利用可能なら `uPcStatus` の割当ビットが ON、未接続・準備未完了なら OFF になります。アクセス拒否などで取得できなければ `uPcStatusError` が ON になります。有効な項目は `uPcStatusEnable` が ON です。ドライブ文字はボリューム識別子の代わりに使うため、同じ文字に別のドライブを割り当てるとそのドライブを監視します。Local Service からアクセスできるサービスやドライブを指定してください。無効な項目も含め、ビットの重複は設定エラーになります。
+`Bit` には項目ごとに異なる 0～15 の番号を指定します。有効なビットは `uPcStatusEnable` が ON になります。ドライブが利用可能なら `uPcStatus` が ON、未接続や準備未完了なら OFF です。アクセス拒否などで状態を取得できない場合は `uPcStatusError` が ON になります。Local Service から参照できるサービスやドライブを指定してください。
 
 ## ログと終了コード
 
