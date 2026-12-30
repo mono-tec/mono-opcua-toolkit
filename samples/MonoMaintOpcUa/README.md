@@ -129,7 +129,7 @@ Web 待受アドレスはブラウザが接続するこの PC のアドレスで
 
 サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
 
-上書きインストールでは、既存サービスの停止を待って本体を更新し、設定ファイル・ログ・証明書を保持して再起動します。既存の設定がある場合も設定画面を表示します。Web ポートを空欄にすると現在のポートを保持し、番号を入力するとそのポートだけを `web-port.json` に反映します。Installer が管理するファイアウォールルールがある場合は、同じポートに更新します。それ以外の設定は `appsettings.json` と既存のルールを引き続き使用します。アンインストールはサービスを停止して登録とアプリを削除し、Installer が登録したファイアウォールルールを解除します。ProgramData の設定・ログ・証明書は再導入に備えて保持します。
+上書きインストールでは、既存サービスの停止を待って本体を更新し、設定ファイル・ログ・証明書を保持して再起動します。既存の設定がある場合は、Web 待受アドレス・現在の Web ポート・OPC UA 接続先・ログ保持日数を表示します。`web-port.json` がある場合は、そのポートを優先して表示します。ポート以外は参照専用で、表示されたポートのまま進むと設定ファイルはそのままです。別の番号を入力した場合だけ `web-port.json` に反映します。設定を読み込めない場合は理由を表示し、既存ファイルを保持します。Installer が管理するファイアウォールルールがある場合は、同じポートに更新します。それ以外の設定は `appsettings.json` と既存のルールを引き続き使用します。アンインストールはサービスを停止して登録とアプリを削除し、Installer が登録したファイアウォールルールを解除します。ProgramData の設定・ログ・証明書は再導入に備えて保持します。
 
 | 用途 | 場所 |
 |---|---|
@@ -167,10 +167,10 @@ Restart-Service MonoMaintOpcUa
    try { & $app --data-dir $data } finally { Pop-Location }
    ~~~
 
-2. `sc.exe qc MonoMaintOpcUa` とレジストリの `ImagePath` を照合します。登録内容は、実行ファイルと `--data-dir` の値をそれぞれ引用符で囲んだ絶対パスです。実行アカウントは `NT AUTHORITY\LocalService` です。Installer が途中まで処理した場合は既存サービスを利用してください。サービスが未登録で、EXE・設定・アクセス権を準備済みの検証端末で登録だけを試す場合は、管理者のコマンドプロンプトから実行できます。
+2. `sc.exe qc MonoMaintOpcUa` とレジストリの `ImagePath` を照合します。登録内容は、引用符で囲んだ実行ファイルの絶対パスだけです。LocalService で起動したアプリは、既定の `%ProgramData%\mono-tec\MonoMaintOpcUa` から設定を読み込みます。通常のサービス起動に `--data-dir` は不要です。実行アカウントは `NT AUTHORITY\LocalService` です。Installer が途中まで処理した場合は既存サービスを利用してください。サービスが未登録で、EXE・設定・アクセス権を準備済みの検証端末で登録だけを試す場合は、管理者のコマンドプロンプトから実行できます。
 
    ~~~bat
-   sc.exe create MonoMaintOpcUa binPath= "\"C:\Program Files\mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe\" --data-dir \"C:\ProgramData\mono-tec\MonoMaintOpcUa\"" start= delayed-auto obj= "NT AUTHORITY\LocalService"
+   sc.exe create MonoMaintOpcUa binPath= "\"C:\Program Files\mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe\"" start= delayed-auto obj= "NT AUTHORITY\LocalService"
    sc.exe qc MonoMaintOpcUa
    ~~~
 
@@ -180,7 +180,7 @@ Restart-Service MonoMaintOpcUa
    ~~~
 
 3. `sc.exe start MonoMaintOpcUa`、続いて `sc.exe queryex MonoMaintOpcUa` を実行します。Setup のログには登録結果、`sc.exe qc` と `queryex` の結果、データフォルダと設定ファイルの ACL が記録されます。LocalService はアプリ本体と設定を読み取り、`logs` と `pki` に書き込みます。
-4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。ProgramData の `logs\monomaint-YYYYMMDD.log` には、起動段階、使用した設定ファイル、ポート競合などの診断を記録します。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、LocalService のアクセス権を Setup・Windows のログと突き合わせます。
+4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。Windows のサービス制御を先に受け付けてから Web ホストを初期化します。Setup はサービスの状態と Web の起動完了を別々に確認します。Application ログのソース `MonoMaintOpcUa` と、ProgramData の `logs\monomaint-YYYYMMDD.log` で起動段階を確認できます。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、LocalService のアクセス権を Setup・Windows のログと突き合わせます。
 5. サービスが実行中になったら設定した URL で Web 画面を確認します。修正後の Installer で、設定を保持した再インストールとサービスの再起動を確認します。
 
 ### LocalService の保存先とアクセス権

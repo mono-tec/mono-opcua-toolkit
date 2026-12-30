@@ -27,6 +27,10 @@ SolidCompression=yes
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\config\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PublishDir}\config\appsettings.example.json"; Flags: dontcopy
 
+[Registry]
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\{#Svc}"; ValueType: string; ValueName: "EventMessageFile"; ValueData: "{app}\System.Diagnostics.EventLog.Messages.dll"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\{#Svc}"; ValueType: dword; ValueName: "TypesSupported"; ValueData: 7; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 [Code]
 const
   OptionUnencryptedOpcUa = 0;
@@ -37,7 +41,8 @@ var
   SetupPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
   NewConfiguration, ExistingConfiguration: Boolean;
-  UpgradePort: string;
+  UpgradePort, ExistingWebPort: string;
+  ExistingValuesAvailable: Boolean;
   PostInstallFailed: Boolean;
   PreviousWebAddress, PreviousOpcEndpoint: string;
 
@@ -186,18 +191,108 @@ begin
     Result := '';
 end;
 
+function PowerShellLiteral(Value: string): string;
+begin
+  StringChangeEx(Value, '''', '''''', True);
+  Result := '''' + Value + '''';
+end;
+
+function ReadExistingValues(var Values: TArrayOfString): string;
+var
+  SettingsPath, PortPath, Parameters: string;
+  Output: TExecOutput;
+  ExitCode: Integer;
+  HasPortOverride: Boolean;
+begin
+  SettingsPath := DataRoot + '\config\appsettings.json';
+  PortPath := DataRoot + '\config\web-port.json';
+  try
+    HasPortOverride := CheckedPathExists(PortPath);
+    Parameters := '-NoProfile -NonInteractive -Command "' +
+      '$ErrorActionPreference = ''Stop''; $script:stage = 10; ' +
+      '$settings = ' + PowerShellLiteral(SettingsPath) + '; ' +
+      '$override = ' + PowerShellLiteral(PortPath) + '; ' +
+      '$utf8 = [Text.UTF8Encoding]::new($false,$true); ' +
+      '$q = [char]34; $str = ''(?<str>'' + $q + ''(?:\\.|[^\\'' + $q + ''])*'' + $q + '')''; ' +
+      '$keep = { param($m) if ($m.Groups[''str''].Success) { $m.Value } else { '' '' } }; ' +
+      'function Read-Settings($file,$stage) { ' +
+      '$script:stage = $stage; $raw = [IO.File]::ReadAllText($file,$utf8); ' +
+      '$script:stage = $stage + 1; ' +
+      '$raw = [regex]::Replace($raw, $str + ''|//[^\r\n]*|/\*[\s\S]*?\*/'', $keep); ' +
+      '$raw = [regex]::Replace($raw, $str + ''|,(?=\s*[}\]])'', $keep); ' +
+      '$obj = ConvertFrom-Json -InputObject $raw; ' +
+      'if ($raw.TrimStart()[0] -ne [char]123 -or $obj -isnot [pscustomobject]) { throw ''JSON object required'' }; ' +
+      'return $obj }; ' +
+      'try { $s = Read-Settings $settings 10; ';
+    if HasPortOverride then
+      Parameters := Parameters + '$o = Read-Settings $override 20; $script:stage = 21; ' +
+        'if ($null -eq $o.Port) { throw ''Port missing'' }; $port = $o.Port; '
+    else
+      Parameters := Parameters + '$port = $s.Web.Port; if ($null -eq $port) { $port = 8080 }; ';
+    Parameters := Parameters +
+      '$script:stage = 30; $address = $s.Web.Address; if ($null -eq $address) { $address = ''localhost'' }; ' +
+      '$endpoint = $s.Connection.EndpointUrl; $days = $s.OperationalLogging.RetentionDays; ' +
+      'if ($null -eq $days) { $days = 30 }; ' +
+      'if ($address -isnot [string] -or $endpoint -isnot [string] -or ' +
+      '[string]::IsNullOrWhiteSpace($address) -or [string]::IsNullOrWhiteSpace($endpoint) -or ' +
+      '$address -match ''[\r\n]'' -or $endpoint -match ''[\r\n]'' -or ' +
+      '$port -notmatch ''^\d{1,5}$'' -or $days -notmatch ''^\d{1,3}$'' -or ' +
+      '[int]$port -lt 1 -or [int]$port -gt 65535 -or [int]$days -lt 1 -or [int]$days -gt 365) ' +
+      '{ throw ''Invalid display values'' }; ' +
+      '[Console]::WriteLine($address); [Console]::WriteLine([int]$port); ' +
+      '[Console]::WriteLine($endpoint); [Console]::WriteLine([int]$days); exit 0 ' +
+      '} catch { if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) ' +
+      '{ exit ($script:stage + 2) }; exit $script:stage }"';
+    if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Parameters, '', SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
+    begin
+      Result := 'Could not start the settings reader (' + IntToStr(ExitCode) + ').';
+      Exit;
+    end;
+  except
+    Result := GetExceptionMessage;
+    Exit;
+  end;
+
+  case ExitCode of
+    0:
+      if Output.Error or (GetArrayLength(Output.StdOut) <> 4) then
+        Result := 'The settings reader did not return the four configuration values.'
+      else
+      begin
+        Values := Output.StdOut;
+        Result := '';
+      end;
+    10: Result := 'Could not read appsettings.json. Check that the file exists and is UTF-8.';
+    11: Result := 'appsettings.json is not a valid JSON object.';
+    12: Result := 'Access to appsettings.json was denied.';
+    20: Result := 'Could not read web-port.json. Check the file permissions and encoding.';
+    21: Result := 'web-port.json is invalid or missing its Port setting.';
+    22: Result := 'Access to web-port.json was denied.';
+    30: Result := 'Check the web address, port, OPC UA endpoint and log retention in the installed settings.';
+  else
+    Result := 'Could not read the installed settings (exit code ' + IntToStr(ExitCode) + ').';
+  end;
+end;
+
 procedure InitializeWizard;
+var
+  ErrorText: string;
+  Values: TArrayOfString;
 begin
   try
     ExistingConfiguration := CheckedPathExists(DataRoot + '\config\appsettings.json');
+    if ExistingConfiguration then
+      ErrorText := ReadExistingValues(Values);
   except
-    Log(GetExceptionMessage);
+    ErrorText := GetExceptionMessage;
     ExistingConfiguration := True;
   end;
+  ExistingValuesAvailable := ExistingConfiguration and (ErrorText = '');
   if ExistingConfiguration then
     SetupPage := CreateInputQueryPage(wpSelectDir, 'Existing configuration',
-      'Keep the installed configuration or change the web port.',
-      'Leave the web port blank to keep the current port. The other settings are retained in appsettings.json.')
+      'Review the installed configuration or change the web port.',
+      'The current settings are shown below. Only a changed web port is saved by Setup.')
   else
     SetupPage := CreateInputQueryPage(wpSelectDir, 'Initial configuration',
       'Configure the application and PLC endpoints.',
@@ -208,9 +303,21 @@ begin
   SetupPage.Add('Log retention (days):', False);
   if ExistingConfiguration then
   begin
-    SetupPage.Values[0] := '(existing setting)';
-    SetupPage.Values[2] := '(existing setting)';
-    SetupPage.Values[3] := '(existing setting)';
+    if ExistingValuesAvailable then
+    begin
+      SetupPage.Values[0] := Values[0];
+      SetupPage.Values[1] := Values[1];
+      SetupPage.Values[2] := Values[2];
+      SetupPage.Values[3] := Values[3];
+      ExistingWebPort := Values[1];
+    end
+    else
+    begin
+      Log('Could not read installed settings: ' + ErrorText);
+      SetupPage.SubCaptionLabel.Caption := 'Could not read the installed settings. Setup will keep your files.';
+      SetupPage.Edits[1].Enabled := False;
+      SuppressibleMsgBox(ErrorText + #13#10 + 'The existing files will be kept.', mbError, MB_OK, IDOK);
+    end;
     SetupPage.Edits[0].Enabled := False;
     SetupPage.Edits[2].Enabled := False;
     SetupPage.Edits[3].Enabled := False;
@@ -243,7 +350,7 @@ var
   Port: string;
 begin
   Port := Trim(SetupPage.Values[1]);
-  if (Port <> '') and not InRange(Port, 65535) then
+  if ExistingValuesAvailable and (Port <> '') and not InRange(Port, 65535) then
     Result := 'Enter a web port from 1 to 65535, or leave it blank to keep the current port.'
   else
     Result := '';
@@ -435,7 +542,8 @@ begin
       Result := UpgradePortError;
       if Result <> '' then
         Exit;
-      UpgradePort := Trim(SetupPage.Values[1]);
+      if ExistingValuesAvailable and (StrToIntDef(Trim(SetupPage.Values[1]), 0) <> StrToIntDef(ExistingWebPort, 0)) then
+        UpgradePort := Trim(SetupPage.Values[1]);
     end;
     if NewConfiguration then
     begin
@@ -581,7 +689,7 @@ end;
 
 function ServiceImagePath: string;
 begin
-  Result := '"' + ExpandConstant('{app}\MonoMaintOpcUa.exe') + '" --data-dir "' + DataRoot + '"';
+  Result := '"' + ExpandConstant('{app}\MonoMaintOpcUa.exe') + '"';
 end;
 
 function ScBinaryPathArgument(ImagePath: string): string;
@@ -654,7 +762,7 @@ begin
     RaiseException('Could not read the registered service ImagePath.');
   Log('Registered ImagePath: ' + RegisteredPath);
   if CompareText(RegisteredPath, ImagePath) <> 0 then
-    RaiseException('The registered service ImagePath differs from the expected executable and --data-dir.');
+    RaiseException('The registered service ImagePath differs from the expected quoted executable path.');
   RequireTool('sc.exe', 'qc {#Svc}', 'Verifying the configured Windows service');
   RequireTool('sc.exe', 'start {#Svc}', 'Starting the Windows service');
 
