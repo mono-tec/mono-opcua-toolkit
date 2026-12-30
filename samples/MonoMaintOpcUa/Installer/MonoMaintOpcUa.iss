@@ -1,5 +1,5 @@
 #ifndef PublishDir
-  #define PublishDir "..\artifacts\publish"
+  #define PublishDir "..\src\Hosts\MonoMaint.Host.OpcUa\bin\Release\net10.0\publish"
 #endif
 #define Product "mono-tec MonoMaint OPC UA"
 #define Svc "MonoMaintOpcUa"

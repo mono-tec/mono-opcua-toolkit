@@ -85,10 +85,12 @@ KV-STUDIO 側では、現在シミュレータで実行しているプロジェ�
 
 ## Installer を作成する
 
-リポジトリのルートで、共通ライブラリの NuGet ソースを構成した後に実行します。最新の保守済み .NET 10 ランタイムを使用してください。検証に使用した版は 10.0.13 です。
+Visual Studio で `MonoMaint.Host.OpcUa` を右クリックして「発行」を開き、`FolderProfile` を選択して発行します。プロファイルは Windows x64 の自己完結型で、出力先は Host プロジェクト直下の `bin\Release\net10.0\publish\` です。Installer はこのフォルダを既定で使用します。
+
+CLI ではリポジトリのルートで次を実行します。最新の保守済み .NET 10 ランタイムを使用してください。検証に使用した版は 10.0.13 です。
 
 ~~~powershell
-dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.13 -o samples/MonoMaintOpcUa/artifacts/publish
+dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release -p:PublishProfile=FolderProfile -p:RuntimeFrameworkVersion=10.0.13
 ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
 ~~~
 
