@@ -7,6 +7,7 @@ FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 
 - [BrowseVariables: PLC 公開変数の NodeId 検索](samples/BrowseVariables/README.md)
 - [ReadWriteVariables: PLC 変数の Read／Write 検証](samples/ReadWriteVariables/README.md)
 - [PC Status Monitor: Windows 時刻・PC 状態の定期送信と導入手順](samples/PcStatusMonitor/README.md)
+- [MonoMaint OPC UA: Blazor 保守管理基盤、CSV マスタ取り込み、Windows サービス用 Installer](samples/MonoMaintOpcUa/README.md)
 - [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
 - [SDK 選定と検証結果](docs/verification/phase1.md)
 
@@ -37,7 +38,7 @@ Browse は指定ノードの直下を返します。Browse と Read では `ns=2
 
 Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合はソースとサーバーのタイムスタンプを返します。値を使う前に `Status.IsGood` を確認してください。SDK がサービスエラーを返した場合は `OpcUaOperationException`、キャンセルや設定時間の超過は `OperationCanceledException` として扱います。セッション単位で要求と切断を直列化し、各呼び出しは待ち時間を含めて設定の `TimeoutSeconds` をキャンセル予算として使います。
 
-`WriteAsync` は `OpcUaWriteRequest` で指定した `ushort`、`bool`、`ushort` の1次元配列を書き込みます。一括書き込みは要求順に項目ごとの結果を返します。各項目の `IsGood` を確認してから次の処理へ進んでください。書き込み先は管理者が指定した検証用公開変数を使用します。
+`WriteAsync` は `OpcUaWriteRequest` で指定した `ushort`、`bool`、`ushort` と `string` の1次元配列を書き込みます。一括書き込みは要求順に項目ごとの結果を返します。各項目の `IsGood` を確認してから次の処理へ進んでください。書き込み先は管理者が指定した検証用公開変数を使用します。
 
 `ReadManyAsync` は複数ノードの値を一括取得し、要求順に値・ステータス・タイムスタンプを返します。試験用の時刻配列・状態3ワード・Heartbeat の読み戻しに使えます。
 

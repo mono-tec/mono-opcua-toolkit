@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>MonoMaintOpcUa</AssemblyName>
+    <Product>mono-tec MonoMaint OPC UA</Product>
+    <Company>mono-tec</Company>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Platform/MonoMaint.Core/MonoMaint.Core.csproj" />
+    <ProjectReference Include="../../Plugins/MonoMaint.Plugin.MasterImport/MonoMaint.Plugin.MasterImport.csproj" />
+    <ProjectReference Include="../../../../../src/MonoTec.OpcUa.Client/MonoTec.OpcUa.Client.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.11" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.13" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <Content Update="config/appsettings.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,143 @@
+# MonoMaint OPC UA
+
+.NET 10 と Blazor を使った OPC UA 保守管理アプリケーションのサンプルです。同梱の CSV マスタ取り込み Plugin では、入力を検証してプレビューを表示し、操作ボタンで PLC のマスタを更新します。
+
+## プロジェクト構成
+
+| プロジェクト | 責務 |
+|---|---|
+| MonoMaint.Host.OpcUa | Blazor の共通画面とナビゲーション、Plugin の登録、共通 OPC UA 接続、設定、ログ、Windows サービス |
+| MonoMaint.Abstractions / MonoMaint.Core | 既存 MonoMaint の Plugin 契約、メタデータ、検出、レジストリ |
+| MonoMaint.Plugin.MasterImport | CSV の仕様、入力チェック、プレビュー、PLC の変数定義、転送手順と結果表示 |
+| tests/MasterImportChecks | CSV 検証と模擬 PLC による転送試験 |
+| installer | Inno Setup の Windows サービス用 Installer |
+
+Plugin を追加する場合は、Razor Class Library で画面と機能を実装し、既存の Plugin 契約でメニュー名・ルートを宣言します。Host で DI とアセンブリを明示的に登録すると、画面ルートとメニューが追加されます。NodeId、PLC データ型、転送手順は各 Plugin が所有します。共通の接続設定と証明書管理は、Host から注入される MonoTec.OpcUa.Client を使います。
+
+## Visual Studio で起動する
+
+1. .NET 10 SDK と ASP.NET／Web 開発ワークロードを備えた Visual Studio で、リポジトリルートの MonoTec.OpcUa.Client.slnx を開きます。
+2. NuGet パッケージを復元します。共通 OPC UA Client は同じソリューションのプロジェクトを参照します。
+3. MonoMaint.Host.OpcUa をスタートアップ プロジェクトに設定して F5 を押します。ブラウザで http://localhost:8080/ を開き、「CSV マスタ取り込み」を選択します。
+4. 開発用設定は %LOCALAPPDATA%\mono-tec\MonoMaintOpcUa\config\appsettings.json に初回生成されます。個別の検証環境を使う場合は --data-dir に絶対パスを指定してください。設定変更は Host 再起動後に反映されます。
+
+## CSV と PLC 転送
+
+Excel マクロでマスタの全件を確認し、`No,Value` 形式の UTF-8 CSV を出力してから、この画面で取り込みます。Blazor のプレビューは、転送前に取り込み件数と先頭行を確認するためのものです。入力チェックは CSV の全行を対象とします。
+
+| 項目 | 条件 |
+|---|---|
+| 形式 | UTF-8（BOM 可）、ヘッダーは No,Value、各行2列 |
+| 件数 | 1～1,000件、ファイルは128 KiBまで |
+| No | 1～取り込み件数の連番。並べ替えて PLC 配列の位置に対応。欠番・重複はエラー |
+| Value | 半角英数字1～5文字。空欄、空白、記号、全角文字はエラー |
+
+[samples/master-normal.csv](samples/master-normal.csv) は7件、[samples/master-1000.csv](samples/master-1000.csv) は1,000件の検証用です。「取り込む」で件数と入力チェック結果を確認し、プレビューには先頭5件（既定）を表示します。表示件数は実行用設定の `Plugins:MasterImport:PreviewRowLimit`（1～1,000、既存設定で省略時は5）で変更できます。取り込み件数が設定値を下回る場合は全件を表示します。PLC には表示件数にかかわらず取り込んだ全件を転送します。PLC が更新可能であることを確認して「PLC へ転送」を押します。入力エラーがあると転送できません。
+
+### PLC グローバル変数
+
+サンプルの NodeId は名前空間 URI urn:KEYENCE:PLC:OpcUaServer を使います。実際に公開された NodeId が異なる場合は、設定の Plugins:MasterImport で変更します。
+
+| PLC 変数 | PLC データ型 | OPC UA | 設定のキー |
+|---|---|---|---|
+| asMasterValues | ARRAY[0..999] OF STRING[5] | String、1次元、1,000要素、入出力 | ValuesNodeId |
+| uMasterCount | UINT | UInt16、入出力 | CountNodeId |
+| bMasterUpdateRequest | BOOL | Boolean、入出力 | RequestNodeId |
+| bMasterUpdateComplete | BOOL | Boolean、PLC からの出力 | CompleteNodeId |
+| uMasterUpdateStatus | UINT | UInt16、PLC からの出力 | StatusNodeId |
+| asMasterValuesCurrent | ARRAY[0..999] OF STRING[5] | 非公開 | — |
+| uMasterCountCurrent | UINT | 非公開 | — |
+
+通信開始時、更新要求と更新完了が両方 OFF であることを確認します。配列の DataType、ValueRank、ArrayDimensions を確認し、件数ノードが UInt16 として読み取れることを確認します。受信配列には取り込んだ全件を書き込み、1,000要素のうち未使用部分を空文字で埋めます。配列と件数の書き込みが両方 Good で、件数の読み戻しが一致し、PLC が待機状態である場合に限り更新要求を ON にします。配列の読み戻しは行いません。PLC 側は受信データを検証し、正常時のみ確定済み領域を更新します。PLC の更新完了が ON になったときにステータスを読み、要求を OFF にし、完了が OFF に戻るまで待ちます。ステータス2と正常な切断を確認して成功とします。
+
+| 更新状態 | 意味 |
+|---:|---|
+| 0 | 待機中 |
+| 1 | 更新中 |
+| 2 | 更新完了 |
+| 3 | 更新異常 |
+
+PLC 側では、要求が ON の間は確定結果と更新完了を保持し、要求が OFF になったときに更新完了を解除してください。タイムアウトや通信断の際は自動再送を行いません。更新要求を送信した後に応答が失われた場合は、要求・完了・更新状態と確定済みマスタを PLC 側で確認し、PLC の手順で待機状態に復帰させてから再実行します。要求と完了のいずれかが ON の間は、次の転送はデータ書き込み前に停止します。同一 Host 内では同時転送を拒否します。同じ PLC へ送信する Host は1つにしてください。
+
+アプリと SDK で1,000要素の String 配列を準備できることをローカルで確認しています。サーバーの MaxArrayLength、1回の Write で許可されるノード数（このアプリは2）、配列メタデータ、メッセージの実効上限は接続先で確認してください。必要な属性が取得できない場合も書き込み前に停止します。PLC の受理、PLC 側の反映、1,000件書き込みの所要時間は結合試験で確認します。[Variable NodeClass と配列属性](https://reference.opcfoundation.org/specs/OPC-10000-3/5.6.2) [Server の OperationLimits](https://reference.opcfoundation.org/specs/OPC-10000-5/6)
+
+### 件数ノードを確認する
+
+件数が `BadNodeIdUnknown` の場合、まず Host の `Application settings` ログに出力された実行用設定を開き、`Plugins:MasterImport:CountNodeId` を確認します。既定値は `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uMasterCount` です。既存の実行用設定はサンプルを更新しても自動では上書きされません。
+
+KV-STUDIO 側では、現在シミュレータで実行しているプロジェクトの `uMasterCount` を OPC UA に読み書き可で公開し、設定をシミュレータに反映します。[BrowseVariables](../BrowseVariables/README.md) で同じ接続先の公開変数を参照し、表示された名前空間 URI 付き NodeId を転記します。Browse 名と NodeId の文字列部分は一致しない場合があります。データ型はスカラーの UInt16 です。シミュレータに件数ノードが見つからない場合は、公開設定と反映先を確認してください。設定変更後は Host を再起動します。
+
+## OPC UA 接続設定
+
+| Connection の項目 | 同一 PC のシミュレータ | 実機 |
+|---|---|---|
+| EndpointUrl | opc.tcp://localhost:4840 | 実機の OPC UA URL |
+| TimeoutSeconds | 15 | 通信環境に合わせて設定 |
+| SecurityMode | None | SignAndEncrypt |
+| SecurityPolicy | None | Basic256Sha256 |
+| AuthenticationMode | Anonymous | UserName |
+| AllowUnencryptedLoopback | true | false |
+| UserName、Password | 省略 | PLC に登録した値をローカル設定に入力 |
+
+シミュレータでは暗号化やユーザー認証が使えない場合があります。暗号化なし・匿名認証は同一 PC のシミュレータ専用です。設定と一致するエンドポイントに接続し、暗号化なしへのフォールバックは行いません。公開エンドポイントのモード、ポリシー、認証方式は診断ログで確認できます。起動ログには、読み込んだ設定ファイルと有効な接続モード・ポリシー・認証方式が表示されます。`None` でも SDK のクライアント初期化でローカルの証明書ストアを準備する場合があります。証明書の準備は、暗号化された接続を選択したことを示すものではありません。
+
+実機では pki 配下のクライアント公開証明書を PLC で信頼し、PLC のサーバー公開証明書は指紋を照合してから共通 OPC UA Client の信頼済みピアストアへ登録します。クライアント証明書は共通ライブラリが生成・再利用します。パスワード、秘密鍵、実行ログは Git に登録しないでください。
+
+## Installer を作成する
+
+リポジトリのルートで、共通ライブラリの NuGet ソースを構成した後に実行します。最新の保守済み .NET 10 ランタイムを使用してください。検証に使用した版は 10.0.13 です。
+
+~~~powershell
+dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=10.0.13 -o samples/MonoMaintOpcUa/artifacts/publish
+ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
+~~~
+
+出力は samples/MonoMaintOpcUa/artifacts/installer/MonoMaintOpcUa-Setup.exe です。管理者権限で実行し、Web ポート（既定 8080）を指定します。完了後、同じ PC のブラウザで http://localhost:8080/ を開きます。Web ポートを変更した場合は URL のポートも変更します。
+
+サービス名は MonoMaintOpcUa、表示名は mono-tec MonoMaint OPC UA です。LocalService アカウントで遅延自動起動し、Installer はサービスと Web Host の起動を確認します。上書きインストールでは既存サービスの停止を待ってアプリを更新し、既存の appsettings.json、ログ、証明書を保持して再起動します。アンインストールではサービスの停止後に登録とアプリを削除し、ProgramData の設定・ログ・証明書は次回導入に備えて保持します。
+
+| 用途 | 場所 |
+|---|---|
+| アプリ既定配置 | C:\Program Files\mono-tec\MonoMaintOpcUa |
+| 本番設定 | C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json |
+| Installer の Web ポート設定 | C:\ProgramData\mono-tec\MonoMaintOpcUa\config\web-port.json |
+| Serilog | C:\ProgramData\mono-tec\MonoMaintOpcUa\logs\monomaint-YYYYMMDD.log |
+| OPC UA 証明書 | C:\ProgramData\mono-tec\MonoMaintOpcUa\pki |
+
+Installer は LocalService に設定の読み取りとログ・PKI の読み書きを許可します。ログは日単位でローテーションし、30日間保持します。サービスモードは固定の ProgramData を使い、Visual Studio の開発実行は開発用のパスを使います。[ASP.NET Core の Windows サービス ホスティング](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
+
+### サービスと Web ポート
+
+管理者 PowerShell または services.msc から操作します。
+
+~~~powershell
+Get-Service MonoMaintOpcUa
+Stop-Service MonoMaintOpcUa
+Start-Service MonoMaintOpcUa
+Restart-Service MonoMaintOpcUa
+~~~
+
+サービスを停止してから設定を編集します。web-port.json がある場合はその Port が appsettings.json の Web.Port に優先します。設定を保存してサービスを起動し、ブラウザで新しい URL を確認します。起動しない場合は、ポート競合、設定 JSON、ProgramData のログ、Windows イベント ログを確認してください。
+
+### LAN 内へ公開する場合
+
+1. Web.Address にサービス PC の具体的な LAN IP アドレス、Web.PublicHost に証明書の名前と一致するホスト名、Web.AllowedWindowsGroup に転送を許可する Windows グループを指定します。
+2. Web.CertificatePath に TLS 証明書の PFX のパスを指定します。相対パスは config を基準に解決します。必要な場合は Web.CertificatePassword もローカル設定に追加します。LocalService に PFX の読み取りを許可し、クライアント PC で CA を信頼します。
+3. Windows ファイアウォールでは、管理者が選択したポートへの受信を Private／Domain プロファイルの必要な接続元に限定して許可します。Installer の既定は localhost で、ファイアウォールルールも作成しません。管理者が追加したルールは公開終了時に削除してください。
+4. サービスを再起動し、https://設定したホスト名:ポート/ を開きます。許可グループに属するアカウントでアクセスでき、未許可アカウントが拒否されることを確認します。HTTP のままで LAN へ公開する設定はありません。Web の HTTPS と OPC UA の通信暗号化は個別に設定します。
+
+## 検証手順
+
+~~~powershell
+dotnet build MonoTec.OpcUa.Client.slnx -c Release
+dotnet run --project tests/MasterImportChecks -c Release --no-build
+~~~
+
+1. KV-X500 と VT-STUDIO のシミュレータを起動し、PLC の公開5変数、配列メタデータ、ハンドシェイクの待機状態を確認します。
+2. 通常 CSV を取り込み、件数と値を確認後に転送します。PLC 側で要求 ON、完了 ON、要求 OFF、完了 OFF の順に変化し、更新状態2と確定済みマスタの値が HMI に反映されることを確認します。
+3. 1,000件 CSV を転送し、先頭と末尾、件数、所要時間を確認します。その後に通常 CSV を転送し、未使用範囲が空になることを確認します。
+4. 不正 CSV、PLC 更新異常、完了待ちのタイムアウト、通信断、2画面からの同時転送を確認します。タイムアウト後は PLC の状態を読んでから復旧手順を実施します。
+5. 管理者権限で新規インストール、設定保存後の上書きインストール、サービス再起動およびアンインストールを確認します。既存設定・証明書が保持されること、サービス実行アカウントでログ出力と通信ができることを確認します。
+6. 実機では暗号化・ユーザー認証、証明書の信頼関係・保持、文字列配列の受理、および HMI への反映を確認します。
+
+ローカルの自動試験では CSV、配列作成、転送順序、PLC 異常、応答喪失、キャンセル、多重転送を確認します。Windows サービスの実際の登録・更新・解除と PLC／HMI の結合試験は管理者環境で実施します。

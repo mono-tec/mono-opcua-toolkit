@@ -1,0 +1,151 @@
+@page "/plugins/master-import"
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Hosting
+@using MonoMaint.Plugin.MasterImport
+@rendermode Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer
+@inject CsvMasterReader Reader
+@inject MasterPreviewOptions Preview
+@inject MasterTransfer Transfer
+@inject IHostApplicationLifetime Lifetime
+
+<PageTitle>CSV マスタ取り込み</PageTitle>
+<h1>CSV マスタ取り込み</h1>
+<p>CSV を取り込み、内容を確認してから PLC に転送します。</p>
+<div class="cards">
+    <section class="card" aria-labelledby="import">
+        <h2 id="import">ファイルの取り込み</h2>
+        <p>ヘッダーは No,Value。最大1,000件、値は半角英数字1～5文字です。</p>
+        <div class="actions">
+            <label for="master-file">CSV ファイル</label>
+            <InputFile id="master-file" OnChange="ChooseFile" accept=".csv,text/csv" disabled="@Busy" />
+            <button @onclick="ImportAsync" disabled="@(Busy || file is null)">取り込む</button>
+        </div>
+        @if (importing)
+        {
+            <div class="notice" role="status">入力を確認しています。</div>
+        }
+        @if (import is not null)
+        {
+            <div class="notice @(import.IsValid ? "success" : "error")" role="status">
+                @(import.IsValid ? $"入力チェック成功。取り込み件数 {import.Rows.Count:N0} 件。" : "入力エラー。CSV を修正してください。")
+                @if (import.Errors.Count > 0)
+                {
+                    <ul>
+                        @foreach (string error in import.Errors.Take(20))
+                        {
+                            <li>@error</li>
+                        }
+                    </ul>
+                    @if (import.Errors.Count > 20)
+                    {
+                        <div>ほか @(import.Errors.Count - 20) 件のエラーがあります。</div>
+                    }
+                }
+            </div>
+        }
+    </section>
+    @if (import is { Rows.Count: > 0 } preview)
+    {
+        <section class="card" aria-labelledby="preview">
+            <h2 id="preview">先頭 @Math.Min(preview.Rows.Count, Preview.RowLimit) 件（全 @preview.Rows.Count.ToString("N0") 件）</h2>
+            <table class="data">
+                <thead><tr><th scope="col">No</th><th scope="col">Value</th></tr></thead>
+                <tbody>
+                    @foreach (var row in preview.Rows.Take(Preview.RowLimit))
+                    {
+                        <tr><td>@row.No</td><td>@row.Value</td></tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+    }
+    <section class="card" aria-labelledby="transfer">
+        <h2 id="transfer">PLC 転送</h2>
+        <button class="primary" @onclick="TransferAsync" disabled="@(Busy || import?.IsValid != true)">
+            PLC へ転送
+        </button>
+        @if (transferring)
+        {
+            <div class="notice" role="status">@progress</div>
+        }
+        @if (result is not null)
+        {
+            <div class="notice @(result.Succeeded ? "success" : "error")" role="status">
+                @result.Message
+                @if (result.RequiresPlcCheck)
+                {
+                    <div>再試行する前に、PLC の更新要求・更新完了・確定済みマスタを確認してください。</div>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private IBrowserFile? file;
+    private CsvImportResult? import;
+    private MasterTransferResult? result;
+    private bool importing;
+    private bool transferring;
+    private string progress = "";
+    private bool Busy => importing || transferring;
+
+    private void ChooseFile(InputFileChangeEventArgs args)
+    {
+        if (Busy) return;
+        file = args.File;
+        import = null;
+        result = null;
+    }
+
+    private async Task ImportAsync()
+    {
+        if (Busy || file is null) return;
+        importing = true;
+        result = null;
+        try
+        {
+            if (file.Size > CsvMasterReader.MaxUploadBytes)
+            {
+                import = new([], ["CSV のサイズは128 KiBまでです。"]);
+                return;
+            }
+
+            await using var upload = file.OpenReadStream(CsvMasterReader.MaxUploadBytes);
+            using var buffer = new MemoryStream((int)file.Size);
+            await upload.CopyToAsync(buffer);
+            buffer.Position = 0;
+            import = Reader.Read(buffer);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            import = new([], ["CSV ファイルを読み込めませんでした。"]);
+        }
+        finally
+        {
+            importing = false;
+        }
+    }
+
+    private async Task TransferAsync()
+    {
+        if (Busy || import is not { IsValid: true } data) return;
+        transferring = true;
+        result = null;
+        progress = "転送を開始しています。";
+        try
+        {
+            result = await Transfer.RunAsync(data, message =>
+            {
+                progress = message;
+                _ = InvokeAsync(StateHasChanged);
+            }, Lifetime.ApplicationStopping);
+        }
+        finally
+        {
+            transferring = false;
+        }
+    }
+}
