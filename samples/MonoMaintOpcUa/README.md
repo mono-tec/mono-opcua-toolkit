@@ -154,6 +154,35 @@ Restart-Service MonoMaintOpcUa
 
 サービスを停止してから設定を編集します。web-port.json がある場合はその Port が appsettings.json の Web.Port に優先します。設定を保存してサービスを起動し、ブラウザで新しい URL を確認します。起動しない場合は、ポート競合、設定 JSON、ProgramData のログ、Windows イベント ログを確認してください。
 
+### サービス開始エラー 1053 の切り分け
+
+エラー 1053 は、サービスが Windows の開始要求に応答できなかったことを示します。エラー番号だけでは、実行パス、権限、設定、ポートのどこで失敗したかは特定できません。Setup が失敗した場合は、設定や証明書を保ったままログを確認し、原因を修正してから同じ Installer を再実行してください。サービス開始後のセットアップに失敗した場合の終了コードは `20` です。
+
+1. 管理者 PowerShell でサービスが停止していることを確認し、発行済み EXE を単体で実行します。以下は既定のインストール先の例です。画面を確認後、Ctrl+C で終了してからサービスを開始します。
+
+   ~~~powershell
+   $app = Join-Path $env:ProgramFiles 'mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe'
+   $data = Join-Path $env:ProgramData 'mono-tec\MonoMaintOpcUa'
+   Push-Location "$env:windir\System32"
+   try { & $app --data-dir $data } finally { Pop-Location }
+   ~~~
+
+2. `sc.exe qc MonoMaintOpcUa` とレジストリの `ImagePath` を照合します。登録内容は、実行ファイルと `--data-dir` の値をそれぞれ引用符で囲んだ絶対パスです。実行アカウントは `NT AUTHORITY\LocalService` です。Installer が途中まで処理した場合は既存サービスを利用してください。サービスが未登録で、EXE・設定・アクセス権を準備済みの検証端末で登録だけを試す場合は、管理者のコマンドプロンプトから実行できます。
+
+   ~~~bat
+   sc.exe create MonoMaintOpcUa binPath= "\"C:\Program Files\mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe\" --data-dir \"C:\ProgramData\mono-tec\MonoMaintOpcUa\"" start= delayed-auto obj= "NT AUTHORITY\LocalService"
+   sc.exe qc MonoMaintOpcUa
+   ~~~
+
+   ~~~powershell
+   Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\MonoMaintOpcUa' |
+       Select-Object ImagePath, ObjectName
+   ~~~
+
+3. `sc.exe start MonoMaintOpcUa`、続いて `sc.exe queryex MonoMaintOpcUa` を実行します。Setup のログには登録結果、`sc.exe qc` と `queryex` の結果、データフォルダと設定ファイルの ACL が記録されます。LocalService はアプリ本体と設定を読み取り、`logs` と `pki` に書き込みます。
+4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。ProgramData の `logs\monomaint-YYYYMMDD.log` には、起動段階、使用した設定ファイル、ポート競合などの診断を記録します。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、LocalService のアクセス権を Setup・Windows のログと突き合わせます。
+5. サービスが実行中になったら設定した URL で Web 画面を確認します。修正後の Installer で、設定を保持した再インストールとサービスの再起動を確認します。
+
 ### LAN 内へ公開する場合
 
 Installer の [Network options](#network-options) で LAN HTTP を選択した場合、別端末から指定した Web 待受アドレス・ポートでアクセスします。例えば待受が `192.168.1.20`、ポートが `8080` の場合は `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。

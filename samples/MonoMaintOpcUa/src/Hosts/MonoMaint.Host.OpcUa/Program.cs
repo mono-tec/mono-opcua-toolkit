@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +14,9 @@ using MonoTec.OpcUa.Client;
 using Serilog;
 
 const string serviceName = "MonoMaintOpcUa";
+string startupStage = "building the host configuration";
+string? settingsPath = null;
+int? webPort = null;
 Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
 try
 {
@@ -20,9 +24,24 @@ try
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     {
         Args = args,
-        ContentRootPath = serviceMode ? AppContext.BaseDirectory : null
+        ContentRootPath = AppContext.BaseDirectory
     });
-    var paths = HostPaths.Open(builder.Configuration["data-dir"], serviceMode);
+    var paths = HostPaths.Resolve(builder.Configuration["data-dir"], serviceMode);
+    settingsPath = paths.Settings;
+
+    startupStage = "opening the startup log";
+    Directory.CreateDirectory(paths.Logs);
+    await Log.CloseAndFlushAsync();
+    Log.Logger = new LoggerConfiguration()
+        .WriteTo.Console()
+        .WriteTo.File(Path.Combine(paths.Logs, "monomaint-.log"), rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: null)
+        .CreateBootstrapLogger();
+    Log.Information("MonoMaint startup. Windows service: {ServiceMode}; executable directory: {AppDirectory}; settings: {SettingsFile}",
+        serviceMode, AppContext.BaseDirectory, settingsPath);
+
+    startupStage = "loading the application settings";
+    paths.Prepare(serviceMode);
     builder.Configuration.AddJsonFile(paths.Settings, optional: false, reloadOnChange: false);
 
     builder.Services.AddWindowsService(options => options.ServiceName = serviceName);
@@ -30,12 +49,14 @@ try
     logSettings.Validate();
     builder.Host.UseSerilog((_, log) => logSettings.Configure(log, paths.Logs));
 
+    startupStage = "validating the web listener settings";
     ListenerSettings web = builder.Configuration.GetSection("Web").Get<ListenerSettings>() ?? new();
     if (File.Exists(paths.PortSettings))
     {
         using var portFile = JsonDocument.Parse(File.ReadAllText(paths.PortSettings));
         web.Port = portFile.RootElement.GetProperty("Port").GetInt32();
     }
+    webPort = web.Port;
     web.Validate();
     if (web.WindowsAuthentication && !OperatingSystem.IsWindows())
         throw new InvalidOperationException("LAN の Windows 認証は Windows 上で構成してください。");
@@ -63,6 +84,7 @@ try
             .RequireAuthenticatedUser().RequireRole(web.AllowedWindowsGroup!).Build());
     }
 
+    startupStage = "validating OPC UA and plugin settings";
     var connection = builder.Configuration.GetRequiredSection("Connection").Get<OpcUaConnectionOptions>()
         ?? throw new InvalidOperationException("Connection を設定してください。");
     builder.Services.AddMonoTecOpcUaClient(connection, paths.Pki,
@@ -77,6 +99,7 @@ try
         registry.Add(plugin);
     builder.Services.AddSingleton(registry);
 
+    startupStage = "building the Blazor host";
     var app = builder.Build();
     if (!app.Environment.IsDevelopment())
         app.UseExceptionHandler("/Error", createScopeForErrors: true);
@@ -125,14 +148,27 @@ try
         paths.Settings, connection.EffectiveSecurityMode, connection.EffectiveSecurityPolicy, connection.AuthenticationMode);
     app.Lifetime.ApplicationStarted.Register(() => Log.Information("MonoMaint OPC UA started."));
     app.Lifetime.ApplicationStopped.Register(() => Log.Information("MonoMaint OPC UA stopped."));
+    startupStage = "starting or running the web listener";
     await app.RunAsync();
     return 0;
 }
 catch (Exception ex)
 {
-    // Configuration binding and network exception details can contain sensitive values.
-    Log.Fatal("ホストの起動または実行に失敗しました ({ErrorType})。", ex.GetType().Name);
-    Console.Error.WriteLine($"MonoMaint OPC UA startup failed ({ex.GetType().Name}).");
+    // Configuration exceptions can contain input values, so log only known diagnostic fields.
+    Exception cause = ex.GetBaseException();
+    string hint = cause switch
+    {
+        SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse } => "The web address or port is already in use.",
+        SocketException { SocketErrorCode: SocketError.AddressNotAvailable } => "The web address is not assigned to this PC.",
+        SocketException socket => $"Check the web listener. Socket error: {socket.SocketErrorCode}.",
+        UnauthorizedAccessException => "Check the service account's folder and file permissions.",
+        FileNotFoundException or DirectoryNotFoundException => "Check that the settings file and application files exist.",
+        JsonException => "Check the settings JSON syntax.",
+        _ => "Check the settings and Windows event logs."
+    };
+    Log.Fatal("MonoMaint failed while {Stage}. {ErrorType}/{CauseType} (0x{HResult:X8}), settings {SettingsFile}, port {Port}. {Hint}",
+        startupStage, ex.GetType().Name, cause.GetType().Name, cause.HResult, settingsPath, webPort, hint);
+    Console.Error.WriteLine($"MonoMaint OPC UA failed while {startupStage} ({cause.GetType().Name}). {hint}");
     return 1;
 }
 finally

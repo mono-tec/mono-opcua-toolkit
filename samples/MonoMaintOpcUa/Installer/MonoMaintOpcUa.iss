@@ -37,6 +37,7 @@ var
   SetupPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
   NewConfiguration: Boolean;
+  PostInstallFailed: Boolean;
   PreviousWebAddress, PreviousOpcEndpoint: string;
 
 function GetFileAttributes(FileName: string): LongWord;
@@ -278,7 +279,8 @@ end;
 
 function RunTool(ToolName, Arguments: string): Integer;
 begin
-  if not Exec(ExpandConstant('{sys}\') + ToolName, Arguments, '', SW_HIDE, ewWaitUntilTerminated, Result) then
+  if not ExecAndLogOutput(ExpandConstant('{sys}\') + ToolName, Arguments, '', SW_HIDE,
+      ewWaitUntilTerminated, Result, nil) then
     RaiseException('Could not run ' + ToolName + ': ' + SysErrorMessage(Result));
 end;
 
@@ -457,12 +459,62 @@ begin
     RaiseException('Could not remove the firewall rule marker.');
 end;
 
+function ServiceImagePath: string;
+begin
+  Result := '"' + ExpandConstant('{app}\MonoMaintOpcUa.exe') + '" --data-dir "' + DataRoot + '"';
+end;
+
+function ScBinaryPathArgument(ImagePath: string): string;
+begin
+  StringChangeEx(ImagePath, '"', '\"', True);
+  Result := '"' + ImagePath + '"';
+end;
+
+procedure GrantStartupReadAccess;
+var
+  SettingsPath, PortPath: string;
+begin
+  SettingsPath := DataRoot + '\config\appsettings.json';
+  PortPath := DataRoot + '\config\web-port.json';
+  if not FileExists(ExpandConstant('{app}\MonoMaintOpcUa.exe')) or not FileExists(SettingsPath) then
+    RaiseException('The installed application executable or settings file is missing.');
+  RequireTool('icacls.exe', '"' + ExpandConstant('{app}') + '" /grant:r "*S-1-5-19:(OI)(CI)RX"',
+    'Granting LocalService access to the application directory');
+  RequireTool('icacls.exe', '"' + SettingsPath + '" /grant:r "*S-1-5-19:R"',
+    'Granting LocalService access to the settings file');
+  if FileExists(PortPath) then
+    RequireTool('icacls.exe', '"' + PortPath + '" /grant:r "*S-1-5-19:R"',
+      'Granting LocalService access to the existing port settings');
+end;
+
+procedure LogStartupDiagnostics;
+var
+  ExitCode: Integer;
+begin
+  Log('Expected ImagePath: ' + ServiceImagePath);
+  Log('Startup log directory: ' + DataRoot + '\logs');
+  Log('Service account: NT AUTHORITY\LocalService (S-1-5-19)');
+  try
+    ExitCode := RunTool('sc.exe', 'qc {#Svc}');
+    Log('sc.exe qc exit code: ' + IntToStr(ExitCode));
+    ExitCode := RunTool('sc.exe', 'queryex {#Svc}');
+    Log('sc.exe queryex exit code: ' + IntToStr(ExitCode));
+    ExitCode := RunTool('icacls.exe', '"' + DataRoot + '"');
+    ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\config\appsettings.json"');
+    ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\logs"');
+    ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\pki"');
+    ExitCode := RunTool('icacls.exe', '"' + ExpandConstant('{app}\MonoMaintOpcUa.exe') + '"');
+  except
+    Log('Could not collect all startup diagnostics: ' + GetExceptionMessage);
+  end;
+end;
+
 procedure StartService;
 var
   Poll, ServicePID: Integer;
   Service: Variant;
   Ready: AnsiString;
-  ReadyPath, Command: string;
+  ReadyPath, Command, ImagePath, RegisteredPath: string;
 begin
   ReadyPath := DataRoot + '\logs\service.ready';
   if FileExists(ReadyPath) and not DeleteFile(ReadyPath) then
@@ -471,9 +523,16 @@ begin
     Command := 'config'
   else
     Command := 'create';
-  RequireTool('sc.exe', Command + ' {#Svc} binPath= "\"' + ExpandConstant('{app}\MonoMaintOpcUa.exe') +
-    '\" --data-dir \"' + DataRoot + '\"" start= delayed-auto obj= "NT AUTHORITY\LocalService" DisplayName= "{#Product}"',
+  ImagePath := ServiceImagePath;
+  RequireTool('sc.exe', Command + ' {#Svc} binPath= ' + ScBinaryPathArgument(ImagePath) +
+    ' start= delayed-auto obj= "NT AUTHORITY\LocalService" DisplayName= "{#Product}"',
     'Configuring the Windows service');
+  if not RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\{#Svc}', 'ImagePath', RegisteredPath) then
+    RaiseException('Could not read the registered service ImagePath.');
+  Log('Registered ImagePath: ' + RegisteredPath);
+  if CompareText(RegisteredPath, ImagePath) <> 0 then
+    RaiseException('The registered service ImagePath differs from the expected executable and --data-dir.');
+  RequireTool('sc.exe', 'qc {#Svc}', 'Verifying the configured Windows service');
   RequireTool('sc.exe', 'start {#Svc}', 'Starting the Windows service');
 
   for Poll := 1 to 60 do
@@ -497,15 +556,38 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Failure: string;
 begin
-  if CurStep = ssPostInstall then
-  begin
+  if CurStep <> ssPostInstall then
+    Exit;
+
+  try
     if NewConfiguration then
       WriteInitialSettings;
+    GrantStartupReadAccess;
     StartService;
     if NewConfiguration and OptionsPage.Values[OptionFirewall] then
       AddFirewallRule;
+  except
+    Failure := GetExceptionMessage;
+    PostInstallFailed := True;
+    Log('MonoMaint OPC UA post-install setup failed: ' + Failure);
+    LogStartupDiagnostics;
+    SuppressibleMsgBox(Failure + #13#10 +
+      'See the Setup log, the Windows System event log, and the application logs in:' + #13#10 +
+      DataRoot + '\logs' + #13#10 +
+      'After correcting the cause, run Setup again. Existing settings and certificates are retained.',
+      mbError, MB_OK, IDOK);
   end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if PostInstallFailed then
+    Result := 20
+  else
+    Result := 0;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
