@@ -119,7 +119,8 @@ static async Task RunOnceAsync(AppSettings settings, DateTimeField[] timeLayout,
     services.AddLogging();
     services.AddSingleton<IPcStatusProbe, WindowsServiceMonitor>();
     services.AddSingleton<IPcStatusProbe, DriveMonitor>();
-    services.AddMonoTecOpcUaClient(settings.Connection, pkiRoot);
+    services.AddMonoTecOpcUaClient(settings.Connection, pkiRoot,
+        endpoint => Log.Information("OPC UA discovered endpoint: {Endpoint}", endpoint));
     await using ServiceProvider provider = services.BuildServiceProvider();
     MonitorPlan[] plans = MonitorConfiguration.Bind(settings.Monitors, provider.GetServices<IPcStatusProbe>());
     using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(settings.RunTimeoutSeconds));
@@ -129,16 +130,21 @@ static async Task RunOnceAsync(AppSettings settings, DateTimeField[] timeLayout,
         if (result.State == ProbeState.Error) Log.Warning("Monitor bit {Bit} failed ({ErrorCode}).", bit, result.ErrorCode);
     }, TimeSpan.FromSeconds(2), budget.Token);
     ushort[] time = LocalClockWords.Encode(TimeProvider.System.GetLocalNow(), timeLayout);
-    string security = settings.Connection.AllowUnencryptedLoopback ? "None" : "SignAndEncrypt / Basic256Sha256";
+    string security = $"{settings.Connection.EffectiveSecurityMode} / {settings.Connection.EffectiveSecurityPolicy} / "+
+        settings.Connection.AuthenticationMode;
     Log.Information("Opening OPC UA session with security {Security} and PKI folder {PkiDirectory}.", security, pkiRoot);
     OpcUaClientSession openSession;
     try
     {
         openSession = await provider.GetRequiredService<OpcUaClient>().ConnectAsync(budget.Token);
     }
+    catch (OpcUaEndpointSelectionException ex)
+    {
+        throw new DeliveryException(ex.Message, ex);
+    }
     catch (InvalidOperationException ex)
     {
-        throw new DeliveryException($"OPC UA session open failed ({security}): {ex.Message}", ex);
+        throw new DeliveryException($"OPC UA session open failed ({security}). Check the OPC UA client configuration and PKI directory.", ex);
     }
 
     await using OpcUaClientSession session = openSession;

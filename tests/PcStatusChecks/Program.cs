@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Opc.Ua;
 using MonoTec.OpcUa.Client;
 using PcStatusMonitor;
 
@@ -136,7 +138,89 @@ Check(lostReply.Calls.Count(call => call == "write") == 1, "unknown heartbeat ou
 var incompleteResponse = new FakeTransport { Statuses = new OpcUaStatus[3] };
 await ExpectDeliveryFailure(incompleteResponse);
 Check(incompleteResponse.Calls.SequenceEqual(new[] { "payload" }), "incomplete payload response leaves heartbeat alone");
-Console.WriteLine("Passed PC status checks: configuration, monitoring, local clock, daily logs and delivery.");
+
+var encryptedUser = new OpcUaConnectionOptions
+{
+    EndpointUrl = "opc.tcp://localhost:4840",
+    SecurityMode = "SignAndEncrypt",
+    SecurityPolicy = "Basic256Sha256",
+    AuthenticationMode = "UserName",
+    UserName = "test-user",
+    Password = "test-password-marker"
+};
+Uri discoveryUri = encryptedUser.Validate();
+var none = Advertised(MessageSecurityMode.None, SecurityPolicies.None, UserTokenType.Anonymous);
+var anonymous = Advertised(MessageSecurityMode.SignAndEncrypt, SecurityPolicies.Basic256Sha256, UserTokenType.Anonymous);
+var wrongPolicy = Advertised(MessageSecurityMode.SignAndEncrypt, SecurityPolicies.Aes128_Sha256_RsaOaep, UserTokenType.UserName);
+var wrongMode = Advertised(MessageSecurityMode.Sign, SecurityPolicies.Basic256Sha256, UserTokenType.UserName);
+var encrypted = Advertised(MessageSecurityMode.SignAndEncrypt, SecurityPolicies.Basic256Sha256, UserTokenType.Anonymous, UserTokenType.UserName);
+var config = new EndpointConfiguration();
+Expect<OpcUaEndpointSelectionException>(() => OpcUaEndpointSelection.Select(
+    new[] { none, anonymous, wrongPolicy, wrongMode }, discoveryUri, encryptedUser, config));
+ConfiguredEndpoint selected = OpcUaEndpointSelection.Select(
+    new[] { none, anonymous, wrongPolicy, wrongMode, encrypted }, discoveryUri, encryptedUser, config);
+Check(selected.SelectedUserTokenPolicy?.TokenType == UserTokenType.UserName &&
+    selected.SelectedUserTokenPolicyIndex == 1 && !selected.UpdateBeforeConnect,
+    "exact encrypted username endpoint selected without a second endpoint selection");
+Check(selected.Description.EndpointUrl == "opc.tcp://localhost:4840/plc" &&
+    encrypted.EndpointUrl == "opc.tcp://advertised.example:4841/plc", "discovery address normalization leaves server metadata unchanged");
+ConfiguredEndpoint anonymousMatch = OpcUaEndpointSelection.Select(
+    new[] { none, anonymous }, discoveryUri, encryptedUser with { AuthenticationMode = "Anonymous" }, config);
+Check(anonymousMatch.SelectedUserTokenPolicy?.TokenType == UserTokenType.Anonymous, "encrypted anonymous endpoint selected");
+var advertisedLogs = new List<string>();
+var urlWithCredentials = Advertised(MessageSecurityMode.None, SecurityPolicies.None, UserTokenType.Anonymous);
+urlWithCredentials.EndpointUrl = "opc.tcp://other:test-password-marker@localhost:4840/plc";
+OpcUaEndpointSelection.Report(new[] { urlWithCredentials, anonymous, encrypted }, advertisedLogs.Add);
+Check(advertisedLogs.Count == 3 &&
+    advertisedLogs.Any(line => line.Contains("SignAndEncrypt | Basic256Sha256 | Anonymous, UserName", StringComparison.Ordinal)) &&
+    advertisedLogs.All(line => !line.Contains(encryptedUser.Password!, StringComparison.Ordinal)),
+    "discovery list includes mismatches and excludes credentials");
+
+string testPki = Path.Combine(Path.GetTempPath(), "MonoTec.PcStatusChecks", Guid.NewGuid().ToString("N"));
+try
+{
+    var first = await LoadCertificateFilesAsync(testPki, encryptedUser);
+    var second = await LoadCertificateFilesAsync(testPki, encryptedUser);
+    Check(first.Length > 0 && first.SequenceEqual(second), "certificate generated and reused across service providers");
+}
+finally
+{
+    if (Directory.Exists(testPki))
+        Directory.Delete(testPki, recursive: true);
+}
+
+Console.WriteLine("Passed PC status checks: configuration, monitoring, local clock, daily logs, delivery and OPC UA security.");
+
+static EndpointDescription Advertised(MessageSecurityMode mode, string securityPolicy, params UserTokenType[] tokens) => new()
+{
+    EndpointUrl = "opc.tcp://advertised.example:4841/plc",
+    SecurityMode = mode,
+    SecurityPolicyUri = securityPolicy,
+    TransportProfileUri = Profiles.UaTcpTransport,
+    UserIdentityTokens = tokens.Select(type => new UserTokenPolicy { TokenType = type, PolicyId = type.ToString() }).ToArray()
+};
+
+static async Task<string[]> LoadCertificateFilesAsync(string directory, OpcUaConnectionOptions settings)
+{
+    var services = new ServiceCollection();
+    services.AddLogging();
+    services.AddMonoTecOpcUaClient(settings, directory);
+    await using ServiceProvider provider = services.BuildServiceProvider();
+    var options = provider.GetRequiredService<Opc.Ua.Client.OpcUaClientOptions>();
+    ApplicationConfiguration application = await options.ConfigurationProvider!.GetAsync(CancellationToken.None);
+    Check(!application.SecurityConfiguration.AutoAcceptUntrustedCertificates, "server certificates are not accepted automatically");
+    string ownStore = application.SecurityConfiguration.ApplicationCertificates[0].StorePath!;
+    string relativeStore = Path.GetRelativePath(directory, ownStore);
+    Check(!Path.IsPathRooted(relativeStore) && !relativeStore.StartsWith("..", StringComparison.Ordinal), "application certificate store is below the configured PKI root");
+    Check(Directory.Exists(ownStore), $"certificate store directory was generated ({relativeStore})");
+    Check(Directory.EnumerateFiles(Path.Combine(ownStore, "private"), "*.pfx").Any(), "private key is stored under selected PKI root");
+    string trustedStore = application.SecurityConfiguration.TrustedPeerCertificates.StorePath!;
+    Check(Path.GetRelativePath(directory, trustedStore) == "trusted", "trusted peer certificates use the ProgramData PKI root");
+    return Directory.EnumerateFiles(Path.Combine(ownStore, "certs"), "*.der")
+        .Select(path => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))))
+        .Order(StringComparer.Ordinal).ToArray();
+}
+
 
 async Task ExpectDeliveryFailure(FakeTransport transport)
 {

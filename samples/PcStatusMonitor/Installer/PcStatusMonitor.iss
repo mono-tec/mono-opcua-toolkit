@@ -232,6 +232,21 @@ begin
     RaiseException('Could not grant Local Service access to ' + Directory);
 end;
 
+procedure ProtectDataDirectory(const Directory, ServiceRights: string);
+var
+  ExitCode: Integer;
+begin
+  if not ForceDirectories(Directory) then
+    RaiseException('Could not create ' + Directory);
+  if not ExecAndLogOutput(ExpandConstant('{sys}\icacls.exe'),
+    '"' + Directory + '" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"' +
+    ' "*S-1-5-19:(OI)(CI)' + ServiceRights + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) then
+    RaiseException('Could not start icacls for ' + Directory);
+  if ExitCode <> 0 then
+    RaiseException('Could not protect the settings or certificate directory: ' + Directory);
+end;
+
 function TaskFolder: Variant;
 var
   Scheduler: Variant;
@@ -349,12 +364,15 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+  begin
+    ProtectDataDirectory(StateRoot('') + '\config', 'RX');
+    ProtectDataDirectory(StateRoot('') + '\pki', 'M');
+  end;
   if CurStep = ssPostInstall then
   begin
-    GrantLocalService(StateRoot('') + '\config', 'RX');
     GrantLocalService(StateRoot('') + '\control', 'RX');
     GrantLocalService(LogDirectory(''), 'M');
-    GrantLocalService(StateRoot('') + '\pki', 'M');
     SaveLogSettings();
     RegisterTask;
   end;

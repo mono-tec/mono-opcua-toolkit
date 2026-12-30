@@ -41,6 +41,12 @@ Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合は�
 
 `ReadManyAsync` は複数ノードの値を一括取得し、要求順に値・ステータス・タイムスタンプを返します。試験用の時刻配列・状態3ワード・Heartbeat の読み戻しに使えます。
 
+## セキュリティとユーザー認証
+
+`OpcUaConnectionOptions` の `SecurityMode`、`SecurityPolicy`、`AuthenticationMode`、`UserName`、`Password` で接続先の条件を指定します。`SecurityMode` の設定値は `None`、`Sign`、`SignAndEncrypt` です。`SecurityPolicy` には `None`、`Basic256Sha256`、`Aes128_Sha256_RsaOaep`、`Aes256_Sha256_RsaPss` の名称または標準ポリシー URI を指定できます。`AuthenticationMode` は `Anonymous` または `UserName` で、`UserName` は `SignAndEncrypt` を使います。
+
+認証とセキュリティの項目を省略した既存設定では、`SignAndEncrypt / Basic256Sha256 / Anonymous` を使います。従来の `AllowUnencryptedLoopback: true` は同一 PC の匿名検証用として使えます。`AddMonoTecOpcUaClient` にエンドポイント診断用コールバックを渡すと、探索したエンドポイントの設定だけを記録できます。指定されたモード・ポリシー・認証方式に一致する場合に接続します。
+
 ## 接続確認
 
 ### Visual Studio で引数なしでデバッグ実行

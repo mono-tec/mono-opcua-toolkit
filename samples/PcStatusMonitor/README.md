@@ -9,9 +9,42 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。制御ファイルと PKI も `%ProgramData%\mono-tec\PcStatusMonitor` 配下に配置します。移行時は、新しい配置先にファイルがない場合に限り、以前のインストール先または旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
 4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
 
-`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。初回に配置する `appsettings.json` は、同じ PC の隔離された `Security None` の KV-X500 シミュレータ用です。`EndpointUrl` は `opc.tcp://localhost:4840`、`AllowUnencryptedLoopback` は `true`、`TimeoutSeconds` は `15` です。別 PC や実 PLC に接続する場合は、接続先を変更し、`AllowUnencryptedLoopback` を `false` にしたうえで、タスクの実行アカウントと PKI フォルダで OPC UA 証明書の信頼を設定します。更新時は既存の `appsettings.json` を引き継ぐため、運用中のファイルにこの設定を適用する場合は手動で編集します。
+`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。
 
 タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI はアンインストール後も保持します。
+
+## OPC UA の暗号化とユーザー認証
+
+新規インストールの `config/appsettings.json` は、同一 PC の検証用サーバーに `SignAndEncrypt`、`Basic256Sha256`、`UserName` で接続する設定です。更新インストールでは既存の `appsettings.json` が優先されるため、以前の設定を使っている端末では管理者権限で `Connection` を編集します。
+
+```json
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://localhost:4840",
+    "TimeoutSeconds": 15,
+    "SecurityMode": "SignAndEncrypt",
+    "SecurityPolicy": "Basic256Sha256",
+    "AuthenticationMode": "UserName",
+    "UserName": "opcua_client",
+    "Password": "<検証用ユーザーに設定したパスワード>"
+  }
+}
+```
+
+インストーラ同梱のユーザー名とパスワードは公開検証用です。実運用では専用の認証情報に変更してください。`AuthenticationMode` が `Anonymous` の場合、`UserName` と `Password` は省略できます。従来の `AllowUnencryptedLoopback` はループバックでの匿名検証に使用できます。`UserName` には `SignAndEncrypt` が必要です。
+
+1. KV STUDIO の OPC UA サーバー設定で、対象ポートの `Basic256Sha256 / SignAndEncrypt` を有効にし、ユーザー認証と検証用ユーザーを設定します。接続先が現在の KV-X500 シミュレータであることを確認し、変更した設定をシミュレータに反映します。
+2. PC Status Monitor のタスクを実行します。初回の接続処理では SDK が `%ProgramData%\mono-tec\PcStatusMonitor\pki` にクライアント証明書を作成します。`pki\certs` に生成されたクライアントの公開証明書（`.der`）をサーバー側で信頼登録します。サーバーの公開証明書は、指紋を別経路で照合して `pki\trusted\certs` に配置します。`pki\private` は秘密鍵の保管場所です。インストーラは設定と PKI のアクセス権を管理者・SYSTEM・Local Service に付与し、更新時は既存ファイルを保持します。
+3. タスクを再実行し、`OPC UA discovered endpoint` と `OPC UA session opened` を確認します。公開エンドポイントのアドレス・モード・ポリシー・認証方式が記録されます。パスワードと秘密鍵はログに含まれません。
+
+| ログの結果 | 切り分け |
+| --- | --- |
+| `None / None` だけが公開される | 設定の反映先、対象ポート、シミュレータと KV STUDIO のバージョンを確認します。実機とシミュレータの公開内容は実際の一覧で比較します。 |
+| `SignAndEncrypt / Basic256Sha256` はあるが `UserName` がない | サーバー側のユーザー名認証の設定と設定反映を確認します。 |
+| 3条件が一致するが `BadCertificateUntrusted` などが出る | クライアント／サーバー双方の信頼設定、証明書の有効期限、サーバー証明書と接続先のホスト名を確認します。 |
+| `BadIdentityTokenRejected` や `BadUserAccessDenied` が出る | ユーザー名とパスワード、ユーザーのアクセス権を確認します。 |
+
+一致するエンドポイントがなければ、その回の処理は接続を中止します。
 
 ## 外付け HDD の設定
 
