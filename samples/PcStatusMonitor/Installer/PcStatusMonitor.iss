@@ -4,7 +4,9 @@
 
 [Setup]
 AppId=MonoTec.PcStatusMonitor
-AppName=MonoTec PC Status Monitor
+AppName=mono-tec PcStatusMonitor
+UninstallDisplayName={#SetupSetting("AppName")}
+AppPublisher=mono-tec
 AppVersion=0.1.0
 DefaultDirName={autopf}\mono-tec\PcStatusMonitor
 ArchitecturesAllowed=x64compatible
