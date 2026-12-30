@@ -6,6 +6,7 @@ FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 
 - `samples/BasicConnection` はセッションを開き、Objects 直下を一覧表示し、指定ノードを読み取り、セッションを閉じます。
 - [BrowseVariables: PLC 公開変数の NodeId 検索](samples/BrowseVariables/README.md)
 - [ReadWriteVariables: PLC 変数の Read／Write 検証](samples/ReadWriteVariables/README.md)
+- [PC Status Monitor: Windows 時刻・PC 状態の定期送信と導入手順](samples/PcStatusMonitor/README.md)
 - [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
 - [SDK 選定と検証結果](docs/verification/phase1.md)
 
@@ -39,6 +40,12 @@ Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合は�
 `WriteAsync` は `OpcUaWriteRequest` で指定した `ushort`、`bool`、`ushort` の1次元配列を書き込みます。一括書き込みは要求順に項目ごとの結果を返します。各項目の `IsGood` を確認してから次の処理へ進んでください。書き込み先は管理者が指定した検証用公開変数を使用します。
 
 `ReadManyAsync` は複数ノードの値を一括取得し、要求順に値・ステータス・タイムスタンプを返します。試験用の時刻配列・状態3ワード・Heartbeat の読み戻しに使えます。
+
+## セキュリティとユーザー認証
+
+`OpcUaConnectionOptions` の `SecurityMode`、`SecurityPolicy`、`AuthenticationMode`、`UserName`、`Password` で接続先の条件を指定します。`SecurityMode` の設定値は `None`、`Sign`、`SignAndEncrypt` です。`SecurityPolicy` には `None`、`Basic256Sha256`、`Aes128_Sha256_RsaOaep`、`Aes256_Sha256_RsaPss` の名称または標準ポリシー URI を指定できます。`AuthenticationMode` は `Anonymous` または `UserName` で、`UserName` は `SignAndEncrypt` を使います。
+
+認証とセキュリティの項目を省略した既存設定では、`SignAndEncrypt / Basic256Sha256 / Anonymous` を使います。従来の `AllowUnencryptedLoopback: true` は同一 PC の匿名検証用として使えます。`AddMonoTecOpcUaClient` にエンドポイント診断用コールバックを渡すと、探索したエンドポイントの設定だけを記録できます。指定されたモード・ポリシー・認証方式に一致する場合に接続します。
 
 ## 接続確認
 

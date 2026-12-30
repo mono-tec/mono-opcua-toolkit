@@ -57,6 +57,9 @@ $RECYCLE.BIN/
 *.dbmdl
 *.jfm
 
+# Windows executables
+*.[eE][xX][eE]
+
 # Publish outputs
 publish/
 *.Publish.xml

@@ -8,6 +8,7 @@
     <Description>Shared OPC UA client components for .NET 10.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="PcStatusChecks" />
     <PackageReference Include="OPCFoundation.NetStandard.Opc.Ua.Client" Version="2.0.4" />
   </ItemGroup>
 </Project>
