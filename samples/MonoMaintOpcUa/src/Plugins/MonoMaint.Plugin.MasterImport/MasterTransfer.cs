@@ -30,13 +30,19 @@ public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
             CancellationToken ct = deadline.Token;
+            logger.LogInformation("Master transfer started. Rows: {Rows}.", rows.Length);
             reportProgress("PLC に接続しています。");
             await using IMasterPlcSession session = await plc.ConnectAsync(ct);
+            logger.LogInformation("PLC connection established.");
             stage = "事前確認";
             reportProgress("PLC の待機状態・配列定義・件数ノードを確認しています。");
             MasterPlcState initial = await session.ReadStateAsync(ct);
             if (initial.Request || initial.Complete)
+            {
+                logger.LogWarning("Master transfer blocked by PLC handshake. Request: {Request}, Complete: {Complete}.",
+                    initial.Request, initial.Complete);
                 return new(false, "更新要求または更新完了が ON です。PLC の状態を確認してください。", true);
+            }
             await session.VerifyLayoutAsync(ct);
             _ = await session.ReadCountAsync(ct);
 
@@ -57,7 +63,11 @@ public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options
             stage = "更新要求";
             MasterPlcState beforeRequest = await session.ReadStateAsync(ct);
             if (beforeRequest.Request || beforeRequest.Complete)
+            {
+                logger.LogWarning("PLC handshake changed before the update request. Request: {Request}, Complete: {Complete}.",
+                    beforeRequest.Request, beforeRequest.Complete);
                 return new(false, "転送中に PLC の待機状態が変化したため、更新要求を中止しました。", true);
+            }
 
             requestMayBeSet = true;
             await session.SetRequestAsync(true, ct);
@@ -73,7 +83,8 @@ public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options
 
             stage = "切断";
             await session.CloseAsync(ct);
-            logger.LogInformation("Master transfer finished. Rows: {Rows}, PLC status: {Status}", rows.Length, terminal.Status);
+            logger.Log(terminal.Status == 2 ? LogLevel.Information : LogLevel.Warning,
+                "Master transfer finished. Rows: {Rows}, PLC status: {Status}.", rows.Length, terminal.Status);
             return terminal.Status == 2
                 ? new(true, $"{rows.Length}件の更新が完了しました。")
                 : new(false, $"PLC の更新は成功しませんでした（更新状態: {terminal.Status}）。");

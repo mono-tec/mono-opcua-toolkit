@@ -9,28 +9,30 @@ internal sealed record HostPaths(string Root)
     public string Pki => Path.Combine(Root, "pki");
     public string Ready => Path.Combine(Logs, "service.ready");
 
-    public static HostPaths Open(string? requestedRoot, bool serviceMode)
+    public static HostPaths Resolve(string? requestedRoot, bool serviceMode)
     {
         if (requestedRoot is not null && !Path.IsPathFullyQualified(requestedRoot))
             throw new ArgumentException("--data-dir must be an absolute path.");
 
         var folder = serviceMode ? Environment.SpecialFolder.CommonApplicationData : Environment.SpecialFolder.LocalApplicationData;
-        var paths = new HostPaths(Path.GetFullPath(requestedRoot ??
+        return new HostPaths(Path.GetFullPath(requestedRoot ??
             Path.Combine(Environment.GetFolderPath(folder), "mono-tec", "MonoMaintOpcUa")));
+    }
+
+    public void Prepare(bool serviceMode)
+    {
         if (serviceMode)
         {
-            if (!File.Exists(paths.Settings))
-                throw new FileNotFoundException("The service configuration file is missing.", paths.Settings);
+            if (!File.Exists(Settings))
+                throw new FileNotFoundException("The service configuration file is missing.", Settings);
         }
         else
         {
-            Directory.CreateDirectory(paths.Config);
-            if (!File.Exists(paths.Settings))
-                File.Copy(Path.Combine(AppContext.BaseDirectory, "config", "appsettings.example.json"), paths.Settings);
+            Directory.CreateDirectory(Config);
+            if (!File.Exists(Settings))
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "config", "appsettings.example.json"), Settings);
         }
 
-        Directory.CreateDirectory(paths.Logs);
-        Directory.CreateDirectory(paths.Pki);
-        return paths;
+        Directory.CreateDirectory(Pki);
     }
 }
