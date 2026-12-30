@@ -36,7 +36,8 @@ const
 var
   SetupPage: TInputQueryWizardPage;
   OptionsPage: TInputOptionWizardPage;
-  NewConfiguration: Boolean;
+  NewConfiguration, ExistingConfiguration: Boolean;
+  UpgradePort: string;
   PostInstallFailed: Boolean;
   PreviousWebAddress, PreviousOpcEndpoint: string;
 
@@ -172,20 +173,43 @@ end;
 
 procedure InitializeWizard;
 begin
-  SetupPage := CreateInputQueryPage(wpSelectDir, 'Initial configuration',
-    'Configure the application and PLC endpoints.',
-    'Use localhost for local access or enter the specific IPv4 address assigned to this PC to publish to the LAN.');
+  ExistingConfiguration := FileExists(DataRoot + '\config\appsettings.json');
+  if ExistingConfiguration then
+    SetupPage := CreateInputQueryPage(wpSelectDir, 'Existing configuration',
+      'Keep the installed configuration or change the web port.',
+      'Leave the web port blank to keep the current port. The other settings are retained in appsettings.json.')
+  else
+    SetupPage := CreateInputQueryPage(wpSelectDir, 'Initial configuration',
+      'Configure the application and PLC endpoints.',
+      'Use localhost for local access or enter the specific IPv4 address assigned to this PC to publish to the LAN.');
   SetupPage.Add('Web listen address:', False);
   SetupPage.Add('Web TCP port:', False);
   SetupPage.Add('OPC UA endpoint:', False);
   SetupPage.Add('Log retention (days):', False);
-  SetupPage.Values[0] := 'localhost';
-  SetupPage.Values[1] := '8080';
-  SetupPage.Values[2] := 'opc.tcp://localhost:4840';
-  SetupPage.Values[3] := '30';
-  OptionsPage := CreateInputOptionPage(SetupPage.ID, 'Network options', 'Choose optional exposure.',
-    'Unencrypted OPC UA requires a loopback OPC UA endpoint. Firewall and LAN HTTP options require a LAN IPv4 web listen address.',
-    False, False);
+  if ExistingConfiguration then
+  begin
+    SetupPage.Values[0] := '(existing setting)';
+    SetupPage.Values[2] := '(existing setting)';
+    SetupPage.Values[3] := '(existing setting)';
+    SetupPage.Edits[0].Enabled := False;
+    SetupPage.Edits[2].Enabled := False;
+    SetupPage.Edits[3].Enabled := False;
+  end
+  else
+  begin
+    SetupPage.Values[0] := 'localhost';
+    SetupPage.Values[1] := '8080';
+    SetupPage.Values[2] := 'opc.tcp://localhost:4840';
+    SetupPage.Values[3] := '30';
+  end;
+  if ExistingConfiguration then
+    OptionsPage := CreateInputOptionPage(SetupPage.ID, 'Network options', 'Keep the installed network options.',
+      'The OPC UA, LAN HTTP and firewall settings are retained. Use appsettings.json and Windows Firewall to change them.',
+      False, False)
+  else
+    OptionsPage := CreateInputOptionPage(SetupPage.ID, 'Network options', 'Choose optional exposure.',
+      'Unencrypted OPC UA requires a loopback OPC UA endpoint. Firewall and LAN HTTP options require a LAN IPv4 web listen address.',
+      False, False);
   OptionsPage.Add('Allow unencrypted OPC UA to the local simulator');
   OptionsPage.Add('Add a Windows Firewall rule for the web TCP port');
   OptionsPage.Add('Allow unauthenticated HTTP access from the LAN');
@@ -194,10 +218,15 @@ begin
   OptionsPage.Values[OptionLanHttp] := False;
 end;
 
-function ShouldSkipPage(PageID: Integer): Boolean;
+function UpgradePortError: string;
+var
+  Port: string;
 begin
-  Result := ((PageID = SetupPage.ID) or (PageID = OptionsPage.ID)) and
-    FileExists(DataRoot + '\config\appsettings.json');
+  Port := Trim(SetupPage.Values[1]);
+  if (Port <> '') and not InRange(Port, 65535) then
+    Result := 'Enter a web port from 1 to 65535, or leave it blank to keep the current port.'
+  else
+    Result := '';
 end;
 
 procedure RefreshNetworkOptions;
@@ -207,8 +236,8 @@ var
 begin
   Address := Lowercase(Trim(SetupPage.Values[0]));
   Endpoint := Trim(SetupPage.Values[2]);
-  LanAvailable := ValidLanAddress(Address);
-  LocalOpcUa := IsLoopback(EndpointHost(Endpoint));
+  LanAvailable := not ExistingConfiguration and ValidLanAddress(Address);
+  LocalOpcUa := not ExistingConfiguration and IsLoopback(EndpointHost(Endpoint));
 
   if not LanAvailable or (Address <> PreviousWebAddress) then
   begin
@@ -262,11 +291,17 @@ var
 begin
   ErrorText := '';
   if CurPageID = SetupPage.ID then
-    ErrorText := InitialInputError
+  begin
+    if ExistingConfiguration then
+      ErrorText := UpgradePortError
+    else
+      ErrorText := InitialInputError;
+  end
   else if CurPageID = OptionsPage.ID then
   begin
     RefreshNetworkOptions;
-    ErrorText := InitialSettingsError;
+    if not ExistingConfiguration then
+      ErrorText := InitialSettingsError;
   end;
 
   Result := ErrorText = '';
@@ -352,6 +387,19 @@ begin
   Result := '';
   try
     NewConfiguration := not FileExists(DataRoot + '\config\appsettings.json');
+    if ExistingConfiguration = NewConfiguration then
+    begin
+      Result := 'The settings file changed while Setup was open. Close Setup and run it again.';
+      Exit;
+    end;
+    UpgradePort := '';
+    if ExistingConfiguration then
+    begin
+      Result := UpgradePortError;
+      if Result <> '' then
+        Exit;
+      UpgradePort := Trim(SetupPage.Values[1]);
+    end;
     if NewConfiguration then
     begin
       RefreshNetworkOptions;
@@ -422,6 +470,36 @@ begin
   finally
     DeleteFile(Temp);
   end;
+end;
+
+procedure WriteUpgradePort(Port: string);
+var
+  Destination, Temp: string;
+begin
+  if Port = '' then
+    Exit;
+  Destination := DataRoot + '\config\web-port.json';
+  Temp := Destination + '.new';
+  CheckPath(Temp);
+  try
+    if not SaveStringToFile(Temp, '{"Port":' + IntToStr(StrToIntDef(Port, 0)) + '}', False) then
+      RaiseException('Could not write the web port settings.');
+    if not MoveFileEx(Temp, Destination, 9) then
+      RaiseException('Could not update the web port settings.');
+  finally
+    DeleteFile(Temp);
+  end;
+end;
+
+procedure UpdateFirewallPort(Port: string);
+begin
+  if (Port = '') or not FileExists(DataRoot + '\config\installer-firewall.flag') then
+    Exit;
+  RequireTool('WindowsPowerShell\v1.0\powershell.exe',
+    '-NoProfile -NonInteractive -Command "$ErrorActionPreference = ''Stop''; ' +
+    'Get-NetFirewallRule -Name ''{#FirewallName}'' -ErrorAction SilentlyContinue | ' +
+    'Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -LocalPort ' + IntToStr(StrToIntDef(Port, 0)) + '"',
+    'Updating the setup-managed firewall port');
 end;
 
 procedure AddFirewallRule;
@@ -564,11 +642,15 @@ begin
 
   try
     if NewConfiguration then
-      WriteInitialSettings;
+      WriteInitialSettings
+    else
+      WriteUpgradePort(UpgradePort);
     GrantStartupReadAccess;
     StartService;
     if NewConfiguration and OptionsPage.Values[OptionFirewall] then
-      AddFirewallRule;
+      AddFirewallRule
+    else if ExistingConfiguration then
+      UpdateFirewallPort(UpgradePort);
   except
     Failure := GetExceptionMessage;
     PostInstallFailed := True;
