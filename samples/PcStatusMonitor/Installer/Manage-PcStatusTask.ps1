@@ -74,8 +74,10 @@ $legacyWasEnabled = $null -ne $legacyTask -and $legacyTask.State -ne 'Disabled'
 if ($legacyWasEnabled) { Disable-ScheduledTask -InputObject $legacyTask | Out-Null }
 try {
     if ($null -ne $legacyTask) { Wait-TaskIdle $legacyTaskName }
-    Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $taskAction -Trigger $trigger `
-        -Principal $principal -Settings $options -Description 'Publishes Windows time and PC status once per minute.' -Force | Out-Null
+    $definition = New-ScheduledTask -Action $taskAction -Trigger $trigger -Principal $principal -Settings $options `
+        -Description 'Publishes Windows time and PC status once per minute.'
+    $definition.Author = 'mono-tec'
+    Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -InputObject $definition -Force | Out-Null
 } catch {
     if ($legacyWasEnabled) { Enable-ScheduledTask -InputObject $legacyTask | Out-Null }
     throw
