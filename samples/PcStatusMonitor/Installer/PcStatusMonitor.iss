@@ -27,7 +27,8 @@ Source: "..\config\appsettings.example.json"; DestDir: "{code:StateRoot}\config"
 
 [Code]
 const
-  TaskName = 'MonoTec PcStatusMonitor';
+  TaskName = 'mono-tec PcStatusMonitor';
+  LegacyTaskName = 'MonoTec PcStatusMonitor';
 
 function FileAttributes(Name: string): Cardinal;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -210,7 +211,7 @@ begin
   Result := Scheduler.GetFolder('\');
 end;
 
-function FindTask(Folder: Variant; var Task: Variant): Boolean;
+function FindTask(Folder: Variant; const Name: string; var Task: Variant): Boolean;
 var
   Tasks: Variant;
   Index: Integer;
@@ -220,12 +221,28 @@ begin
   for Index := 1 to Tasks.Count do
   begin
     Task := Tasks.Item(Index);
-    if CompareText(Task.Name, TaskName) = 0 then
+    if CompareText(Task.Name, Name) = 0 then
     begin
       Result := True;
       Exit;
     end;
   end;
+end;
+
+procedure WaitForTaskToFinish(Task: Variant);
+var
+  Instances: Variant;
+  Attempt: Integer;
+begin
+  for Attempt := 0 to 70 do
+  begin
+    Instances := Task.GetInstances(0);
+    if Instances.Count = 0 then
+      Exit;
+    if Attempt < 70 then
+      Sleep(1000);
+  end;
+  RaiseException('The scheduled task is still running. Retry when it has finished.');
 end;
 
 function XmlText(Value: string): string;
@@ -238,16 +255,25 @@ end;
 
 procedure RegisterTask;
 var
-  Folder, Task, Document: Variant;
+  Folder, Task, LegacyTask, Document: Variant;
   Template: AnsiString;
   Xml, Enabled, TaskXmlFile: string;
   ExitCode: Integer;
+  LegacyFound, LegacyWasEnabled: Boolean;
 begin
   Folder := TaskFolder;
+  LegacyFound := FindTask(Folder, LegacyTaskName, LegacyTask);
+  LegacyWasEnabled := False;
+  if LegacyFound then
+    LegacyWasEnabled := LegacyTask.Enabled;
   Enabled := 'false';
-  if FindTask(Folder, Task) then
+  if FindTask(Folder, TaskName, Task) then
+  begin
     if Task.Enabled then
       Enabled := 'true';
+  end
+  else if LegacyWasEnabled then
+    Enabled := 'true';
 
   ExtractTemporaryFile('TaskMaster.xml');
   if not LoadStringFromFile(ExpandConstant('{tmp}\TaskMaster.xml'), Template) then
@@ -266,14 +292,29 @@ begin
   if not Document.loadXML(Xml) then
     RaiseException('Could not parse the scheduled task XML: ' + Document.parseError.reason);
   Document.save(TaskXmlFile);
-  Log('Registering scheduled task: ' + TaskName);
-  if not ExecAndLogOutput(ExpandConstant('{sys}\schtasks.exe'),
-    '/Create /TN "' + TaskName + '" /XML "' + TaskXmlFile + '" /F /HRESULT',
-    '', SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) then
-    RaiseException('Could not start schtasks.exe. Windows error: ' + IntToStr(ExitCode));
-  if ExitCode <> 0 then
-    RaiseException(Format('Could not register the PC Status Monitor task (0x%.8x). See the schtasks output in the setup log.', [ExitCode]));
-  Log('Scheduled task registered: ' + TaskName);
+  if LegacyWasEnabled then
+    LegacyTask.Enabled := False;
+  try
+    if LegacyFound then
+      WaitForTaskToFinish(LegacyTask);
+    Log('Registering scheduled task: ' + TaskName);
+    if not ExecAndLogOutput(ExpandConstant('{sys}\schtasks.exe'),
+      '/Create /TN "' + TaskName + '" /XML "' + TaskXmlFile + '" /F /HRESULT',
+      '', SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) then
+      RaiseException('Could not start schtasks.exe. Windows error: ' + IntToStr(ExitCode));
+    if ExitCode <> 0 then
+      RaiseException(Format('Could not register the PC Status Monitor task (0x%.8x). See the schtasks output in the setup log.', [ExitCode]));
+    Log('Scheduled task registered: ' + TaskName);
+  except
+    if LegacyWasEnabled then
+      LegacyTask.Enabled := True;
+    RaiseLastException;
+  end;
+  if LegacyFound then
+  begin
+    Folder.DeleteTask(LegacyTaskName, 0);
+    Log('Removed previous scheduled task: ' + LegacyTaskName);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -289,28 +330,27 @@ begin
   end;
 end;
 
+procedure RemoveTask(Folder: Variant; const Name: string);
+var
+  Task: Variant;
+begin
+  if FindTask(Folder, Name, Task) then
+  begin
+    Task.Enabled := False;
+    WaitForTaskToFinish(Task);
+    Folder.DeleteTask(Name, 0);
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 var
-  Folder, Task, Instances: Variant;
-  Attempt: Integer;
+  Folder: Variant;
 begin
   Result := False;
   try
     Folder := TaskFolder;
-    if FindTask(Folder, Task) then
-    begin
-      Task.Enabled := False;
-      for Attempt := 0 to 70 do
-      begin
-        Instances := Task.GetInstances(0);
-        if Instances.Count = 0 then
-          Break;
-        if Attempt = 70 then
-          RaiseException('The scheduled task is still running. Retry when it has finished.');
-        Sleep(1000);
-      end;
-      Folder.DeleteTask(TaskName, 0);
-    end;
+    RemoveTask(Folder, TaskName);
+    RemoveTask(Folder, LegacyTaskName);
     Result := True;
   except
     Log(GetExceptionMessage);

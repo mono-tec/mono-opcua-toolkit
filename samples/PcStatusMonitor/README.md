@@ -7,7 +7,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。更新時は以前のインストール先を引き継ぎます。旧パスから移設する場合は、アンインストールしてから新しい既定先へインストールしてください。ProgramData の設定、ログ、PKI は引き継がれます。
 2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定の保存先は `C:\ProgramData\mono-tec\PcStatusMonitor\logs`、保持日数は30日です。
 3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。従来の `%ProgramData%\MonoTec\PcStatusMonitor\config\appsettings.json` が存在し、新しい配置先に設定がない場合は、従来のデータ配置先を使います。PLC のエンドポイントと5変数の NodeId を確認し、`DateTimeLayout` に `auPcDateTime[0..7]` と同じ順序で8項目を指定します。サンプルでは配列順を空にしているため、入力するまで通信を開始できません。
-4. タスクスケジューラの `MonoTec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
+4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。 旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
 
 `DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。KV-X500 シミュレータを同じ PC で使用するときは、必要に応じて `Connection.AllowUnencryptedLoopback` を `true` に設定します。実機で暗号化を用いる場合は、タスクの実行アカウントで OPC UA 証明書の信頼が設定されていることを確認してください。
 

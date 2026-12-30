@@ -8,23 +8,31 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'MonoTec PcStatusMonitor'
+$taskName = 'mono-tec PcStatusMonitor'
+$legacyTaskName = 'MonoTec PcStatusMonitor'
 $taskPath = '\'
 
-if ($Action -eq 'Remove') {
-    $task = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction SilentlyContinue
-    if ($null -eq $task -or !$PSCmdlet.ShouldProcess($taskName, 'Unregister task')) { return }
+function Wait-TaskIdle {
+    param([string] $Name)
 
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
-    $registeredTask = $scheduler.GetFolder($taskPath).GetTask($taskName)
-    Disable-ScheduledTask -InputObject $task | Out-Null
+    $registeredTask = $scheduler.GetFolder($taskPath).GetTask($Name)
     $deadline = [DateTime]::UtcNow.AddSeconds(70)
     while ($registeredTask.GetInstances(0).Count -gt 0) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'The task is still running. Try removal again after it ends.' }
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The task is still running. Retry when it has finished.' }
         Start-Sleep -Seconds 1
     }
-    Unregister-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Confirm:$false
+}
+
+if ($Action -eq 'Remove') {
+    foreach ($name in $taskName, $legacyTaskName) {
+        $task = Get-ScheduledTask -TaskName $name -TaskPath $taskPath -ErrorAction SilentlyContinue
+        if ($null -eq $task -or !$PSCmdlet.ShouldProcess($name, 'Unregister task')) { continue }
+        Disable-ScheduledTask -InputObject $task | Out-Null
+        Wait-TaskIdle $name
+        Unregister-ScheduledTask -TaskName $name -TaskPath $taskPath -Confirm:$false
+    }
     return
 }
 
@@ -57,8 +65,21 @@ $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -Repetiti
 $principal = New-ScheduledTaskPrincipal -UserId $localService.Value -LogonType ServiceAccount -RunLevel Limited
 $previousTask = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction SilentlyContinue
 # New installs wait for PLC configuration; preserve the enabled state on upgrades.
+$legacyTask = Get-ScheduledTask -TaskName $legacyTaskName -TaskPath $taskPath -ErrorAction SilentlyContinue
+if ($null -eq $previousTask) { $previousTask = $legacyTask }
 $disable = $null -eq $previousTask -or $previousTask.State -eq 'Disabled'
 $options = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 1) `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Disable:$disable
-Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $taskAction -Trigger $trigger `
-    -Principal $principal -Settings $options -Description 'Publishes Windows time and PC status once per minute.' -Force | Out-Null
+$legacyWasEnabled = $null -ne $legacyTask -and $legacyTask.State -ne 'Disabled'
+if ($legacyWasEnabled) { Disable-ScheduledTask -InputObject $legacyTask | Out-Null }
+try {
+    if ($null -ne $legacyTask) { Wait-TaskIdle $legacyTaskName }
+    Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $taskAction -Trigger $trigger `
+        -Principal $principal -Settings $options -Description 'Publishes Windows time and PC status once per minute.' -Force | Out-Null
+} catch {
+    if ($legacyWasEnabled) { Enable-ScheduledTask -InputObject $legacyTask | Out-Null }
+    throw
+}
+if ($null -ne $legacyTask) {
+    Unregister-ScheduledTask -TaskName $legacyTaskName -TaskPath $taskPath -Confirm:$false
+}
