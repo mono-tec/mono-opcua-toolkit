@@ -1,5 +1,5 @@
 #ifndef PublishDir
-  #define PublishDir "..\bin\Release\net10.0\win-x64\publish"
+  #define PublishDir "..\bin\Release\net10.0\publish"
 #endif
 
 [Setup]

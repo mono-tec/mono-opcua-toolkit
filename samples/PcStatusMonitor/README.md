@@ -43,7 +43,7 @@ Serilog が `%ProgramData%\MonoTec\PcStatusMonitor\logs\pc-status-YYYYMMDD.log` 
 リポジトリのルートで Windows x64 向けに自己完結型で発行し、Inno Setup で `Installer/PcStatusMonitor.iss` をコンパイルします。別の発行先を使う場合は Inno Setup のプリプロセッサ定義 `PublishDir` で指定できます。
 
 ```powershell
-dotnet publish samples/PcStatusMonitor -c Release -r win-x64 --self-contained true
+dotnet publish samples/PcStatusMonitor -c Release -r win-x64 --self-contained true -o samples/PcStatusMonitor/bin/Release/net10.0/publish
 & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' samples/PcStatusMonitor/Installer/PcStatusMonitor.iss
 dotnet run --project tests/PcStatusChecks
 ```
