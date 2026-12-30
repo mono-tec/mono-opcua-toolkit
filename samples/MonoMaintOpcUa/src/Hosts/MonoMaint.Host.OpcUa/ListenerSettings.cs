@@ -10,6 +10,9 @@ internal sealed class ListenerSettings
     public string? AllowedWindowsGroup { get; init; }
     public string? CertificatePath { get; init; }
     public string? CertificatePassword { get; init; }
+    public bool AllowInsecureLan { get; init; }
+    public bool UseHttps => !Loopback && !AllowInsecureLan;
+    public bool WindowsAuthentication => !Loopback && !string.IsNullOrWhiteSpace(AllowedWindowsGroup);
 
     public IPAddress? IpAddress => IPAddress.TryParse(Address, out var address) ? address : null;
     public bool Loopback => Address == "localhost" || (IpAddress is { } ip && IPAddress.IsLoopback(ip));
@@ -22,13 +25,14 @@ internal sealed class ListenerSettings
         if (Address != "localhost" && (IpAddress is null || IPAddress.Any.Equals(IpAddress) || IPAddress.IPv6Any.Equals(IpAddress)))
             throw new ArgumentException("Web.Address は localhost または具体的な IP アドレスで指定してください。");
 
-        if (!Loopback && (string.IsNullOrEmpty(PublicHost) || Uri.CheckHostName(PublicHost) == UriHostNameType.Unknown ||
-            string.IsNullOrWhiteSpace(AllowedWindowsGroup) || string.IsNullOrWhiteSpace(CertificatePath)))
-            throw new ArgumentException("LAN 公開では TLS 証明書、公開ホスト名、許可する Windows グループが必要です。");
+        if (!Loopback && !string.IsNullOrWhiteSpace(PublicHost) && Uri.CheckHostName(PublicHost) == UriHostNameType.Unknown)
+            throw new ArgumentException("Web.PublicHost にはホスト名または IP アドレスを指定してください。");
+        if (UseHttps && (string.IsNullOrWhiteSpace(PublicHost) || string.IsNullOrWhiteSpace(CertificatePath)))
+            throw new ArgumentException("LAN の HTTPS 公開には TLS 証明書と公開ホスト名が必要です。");
     }
 
     public IReadOnlyList<string> Origins => Loopback
         ? new[] { "localhost", "127.0.0.1", "[::1]" }
             .Select(host => new UriBuilder("http", host, Port).Uri.GetLeftPart(UriPartial.Authority)).ToArray()
-        : [new UriBuilder("https", PublicHost!, Port).Uri.GetLeftPart(UriPartial.Authority)];
+        : [new UriBuilder(UseHttps ? "https" : "http", PublicHost ?? Address, Port).Uri.GetLeftPart(UriPartial.Authority)];
 }

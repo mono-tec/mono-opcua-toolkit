@@ -26,11 +26,9 @@ try
     builder.Configuration.AddJsonFile(paths.Settings, optional: false, reloadOnChange: false);
 
     builder.Services.AddWindowsService(options => options.ServiceName = serviceName);
-    builder.Host.UseSerilog((_, log) => log
-        .MinimumLevel.Information()
-        .WriteTo.Console()
-        .WriteTo.File(Path.Combine(paths.Logs, "monomaint-.log"), rollingInterval: RollingInterval.Day,
-            retainedFileTimeLimit: TimeSpan.FromDays(30), retainedFileCountLimit: null));
+    var logSettings = builder.Configuration.GetSection("OperationalLogging").Get<OperationalLogging>() ?? new();
+    logSettings.Validate();
+    builder.Host.UseSerilog((_, log) => logSettings.Configure(log, paths.Logs));
 
     ListenerSettings web = builder.Configuration.GetSection("Web").Get<ListenerSettings>() ?? new();
     if (File.Exists(paths.PortSettings))
@@ -39,7 +37,7 @@ try
         web.Port = portFile.RootElement.GetProperty("Port").GetInt32();
     }
     web.Validate();
-    if (!web.Loopback && !OperatingSystem.IsWindows())
+    if (web.WindowsAuthentication && !OperatingSystem.IsWindows())
         throw new InvalidOperationException("LAN の Windows 認証は Windows 上で構成してください。");
 
     builder.Services.Configure<HostFilteringOptions>(settings => settings.AllowedHosts = web.Origins
@@ -51,15 +49,14 @@ try
         else
             server.Listen(web.IpAddress!, web.Port, endpoint =>
             {
-                if (web.Loopback)
-                    return;
-
-                endpoint.Protocols = HttpProtocols.Http1;
-                endpoint.UseHttps(Path.GetFullPath(web.CertificatePath!, paths.Config), web.CertificatePassword);
+                if (web.WindowsAuthentication)
+                    endpoint.Protocols = HttpProtocols.Http1;
+                if (web.UseHttps)
+                    endpoint.UseHttps(Path.GetFullPath(web.CertificatePath!, paths.Config), web.CertificatePassword);
             });
     });
 
-    if (!web.Loopback)
+    if (web.WindowsAuthentication)
     {
         builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme).AddNegotiate();
         builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder()
@@ -89,7 +86,7 @@ try
         sockets.AllowedOrigins.Add(origin);
     app.UseWebSockets(sockets);
 
-    if (!web.Loopback)
+    if (web.WindowsAuthentication)
     {
         app.UseAuthentication();
         app.UseAuthorization();
@@ -126,6 +123,8 @@ try
     app.Logger.LogInformation("MonoMaint OPC UA listener on port {Port}; data root {Root}", web.Port, paths.Root);
     app.Logger.LogInformation("Application settings: {SettingsFile}. OPC UA security: {Mode} / {Policy} / {Authentication}",
         paths.Settings, connection.EffectiveSecurityMode, connection.EffectiveSecurityPolicy, connection.AuthenticationMode);
+    app.Lifetime.ApplicationStarted.Register(() => Log.Information("MonoMaint OPC UA started."));
+    app.Lifetime.ApplicationStopped.Register(() => Log.Information("MonoMaint OPC UA stopped."));
     await app.RunAsync();
     return 0;
 }

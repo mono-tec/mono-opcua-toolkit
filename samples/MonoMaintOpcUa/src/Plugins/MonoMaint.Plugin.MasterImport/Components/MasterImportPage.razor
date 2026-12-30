@@ -3,12 +3,14 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.Hosting
+@using Microsoft.Extensions.Logging
 @using MonoMaint.Plugin.MasterImport
 @rendermode Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer
 @inject CsvMasterReader Reader
 @inject MasterPreviewOptions Preview
 @inject MasterTransfer Transfer
 @inject IHostApplicationLifetime Lifetime
+@inject ILogger<MasterImportPage> Logger
 
 <PageTitle>CSV マスタ取り込み</PageTitle>
 <h1>CSV マスタ取り込み</h1>
@@ -126,6 +128,11 @@
         finally
         {
             importing = false;
+            if (import is { IsValid: true } accepted)
+                Logger.LogInformation("CSV import accepted. Rows: {Rows}.", accepted.Rows.Count);
+            else if (import is { } rejected)
+                Logger.LogWarning("CSV import rejected. Valid rows: {Rows}, validation errors: {Errors}.",
+                    rejected.Rows.Count, rejected.Errors.Count);
         }
     }
 

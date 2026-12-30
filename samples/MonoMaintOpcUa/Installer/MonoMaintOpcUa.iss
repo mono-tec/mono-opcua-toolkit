@@ -3,11 +3,12 @@
 #endif
 #define Product "mono-tec MonoMaint OPC UA"
 #define Svc "MonoMaintOpcUa"
+#define FirewallName "mono-tec.MonoMaintOpcUa.Web"
 
 [Setup]
 AppId=mono-tec.MonoMaintOpcUa
 AppName={#Product}
-AppVersion=0.1.0
+AppVersion=0.2.0
 AppPublisher=mono-tec
 DefaultDirName={autopf}\mono-tec\MonoMaintOpcUa
 ArchitecturesAllowed=x64compatible
@@ -24,12 +25,13 @@ SolidCompression=yes
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\config\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PublishDir}\config\appsettings.example.json"; DestDir: "{commonappdata}\mono-tec\MonoMaintOpcUa\config"; DestName: "appsettings.json"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#PublishDir}\config\appsettings.example.json"; Flags: dontcopy
 
 [Code]
 var
-  PortPage: TInputQueryWizardPage;
-  PreviousPort: Integer;
+  SetupPage: TInputQueryWizardPage;
+  OptionsPage: TInputOptionWizardPage;
+  NewConfiguration: Boolean;
 
 function GetFileAttributes(FileName: string): LongWord;
   external 'GetFileAttributesW@kernel32.dll stdcall';
@@ -50,40 +52,142 @@ begin
     RaiseException('Reparse points are not allowed in setup paths: ' + Path);
 end;
 
-function ValidPort(Value: string): Boolean;
+function InRange(Value: string; Maximum: Integer): Boolean;
 var
-  Port, Index: Integer;
+  Index, Number: Integer;
 begin
   Result := False;
-  Value := Trim(Value);
   if (Length(Value) < 1) or (Length(Value) > 5) then
     Exit;
   for Index := 1 to Length(Value) do
     if (Value[Index] < '0') or (Value[Index] > '9') then
       Exit;
-  Port := StrToIntDef(Value, 0);
-  Result := (Port >= 1) and (Port <= 65535);
+  Number := StrToIntDef(Value, 0);
+  Result := (Number >= 1) and (Number <= Maximum);
+end;
+
+function IsLoopback(Address: string): Boolean;
+begin
+  Result := (Address = 'localhost') or (Address = '127.0.0.1') or (Address = '::1');
+end;
+
+function ValidLanAddress(Address: string): Boolean;
+var
+  Index, Dot, Number: Integer;
+  Part: string;
+begin
+  Result := False;
+  for Index := 1 to 4 do
+  begin
+    Dot := Pos('.', Address);
+    if Index = 4 then
+    begin
+      if Dot <> 0 then Exit;
+      Part := Address;
+    end
+    else
+    begin
+      if Dot = 0 then Exit;
+      Part := Copy(Address, 1, Dot - 1);
+      Delete(Address, 1, Dot);
+    end;
+    if ((Part <> '0') and not InRange(Part, 255)) or
+       ((Length(Part) > 1) and (Copy(Part, 1, 1) = '0')) then
+      Exit;
+    Number := StrToIntDef(Part, -1);
+    if (Index = 1) and ((Number = 0) or (Number = 127) or (Number >= 224)) then
+      Exit;
+  end;
+  Result := True;
+end;
+
+function EndpointHost(Endpoint: string): string;
+var
+  Authority, Port: string;
+  Delimiter, Index: Integer;
+begin
+  Result := '';
+  if Copy(Endpoint, 1, 10) <> 'opc.tcp://' then
+    Exit;
+  for Index := 1 to Length(Endpoint) do
+    if (Ord(Endpoint[Index]) <= 32) or (Ord(Endpoint[Index]) > 126) or
+       (Pos(Endpoint[Index], '"\@?#') > 0) then
+      Exit;
+  Authority := Copy(Endpoint, 11, Length(Endpoint));
+  Delimiter := Pos('/', Authority);
+  if Delimiter > 0 then
+    Authority := Copy(Authority, 1, Delimiter - 1);
+  Delimiter := Length(Authority);
+  while (Delimiter > 0) and (Authority[Delimiter] <> ':') do
+    Delimiter := Delimiter - 1;
+  if Delimiter <= 1 then
+    Exit;
+  Port := Copy(Authority, Delimiter + 1, Length(Authority));
+  if not InRange(Port, 65535) then
+    Exit;
+  Result := Lowercase(Copy(Authority, 1, Delimiter - 1));
 end;
 
 procedure InitializeWizard;
 begin
-  PortPage := CreateInputQueryPage(wpSelectDir, 'Web port',
-    'Set the port used by MonoMaint OPC UA.', 'Enter a port from 1 to 65535. The default address is localhost.');
-  PortPage.Add('Port:', False);
-  PortPage.Values[0] := GetPreviousData('WebPort', '8080');
-  PreviousPort := StrToIntDef(PortPage.Values[0], 8080);
+  SetupPage := CreateInputQueryPage(wpSelectDir, 'Initial configuration',
+    'Configure the application and PLC endpoints.',
+    'Use localhost for local access or enter the specific IPv4 address assigned to this PC to publish to the LAN.');
+  SetupPage.Add('Web listen address:', False);
+  SetupPage.Add('Web TCP port:', False);
+  SetupPage.Add('OPC UA endpoint:', False);
+  SetupPage.Add('Log retention (days):', False);
+  SetupPage.Values[0] := 'localhost';
+  SetupPage.Values[1] := '8080';
+  SetupPage.Values[2] := 'opc.tcp://localhost:4840';
+  SetupPage.Values[3] := '30';
+  OptionsPage := CreateInputOptionPage(SetupPage.ID, 'Network options', 'Choose optional exposure.',
+    'LAN HTTP lets reachable users open the transfer UI. Enable unencrypted OPC UA only for an authorized local simulator.',
+    False, False);
+  OptionsPage.Add('Allow unencrypted OPC UA to the local simulator');
+  OptionsPage.Add('Add a Windows Firewall rule for the web TCP port');
+  OptionsPage.Add('Allow unauthenticated HTTP access from the LAN');
 end;
 
-procedure RegisterPreviousData(PreviousDataKey: Integer);
+function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  SetPreviousData(PreviousDataKey, 'WebPort', Trim(PortPage.Values[0]));
+  Result := ((PageID = SetupPage.ID) or (PageID = OptionsPage.ID)) and
+    FileExists(DataRoot + '\config\appsettings.json');
+end;
+
+procedure ValidateInitialSettings;
+var
+  Address, PlcHost: string;
+begin
+  Address := Lowercase(Trim(SetupPage.Values[0]));
+  PlcHost := EndpointHost(Trim(SetupPage.Values[2]));
+  if not IsLoopback(Address) and not ValidLanAddress(Address) then
+    RaiseException('Enter localhost, a loopback address, or a specific LAN IPv4 address.');
+  if not InRange(Trim(SetupPage.Values[1]), 65535) then
+    RaiseException('Enter a web port from 1 to 65535.');
+  if not InRange(Trim(SetupPage.Values[3]), 365) then
+    RaiseException('Enter a log retention period from 1 to 365 days.');
+  if PlcHost = '' then
+    RaiseException('Enter an opc.tcp:// endpoint with a host and port.');
+  if OptionsPage.Values[0] and not IsLoopback(PlcHost) and (PlcHost <> '[::1]') then
+    RaiseException('Unencrypted OPC UA requires a loopback endpoint.');
+  if not IsLoopback(Address) and not OptionsPage.Values[2] then
+    RaiseException('Explicitly allow LAN HTTP access or choose localhost.');
+  if IsLoopback(Address) and (OptionsPage.Values[1] or OptionsPage.Values[2]) then
+    RaiseException('The LAN and firewall options require a LAN listen address.');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
-  Result := (CurPageID <> PortPage.ID) or ValidPort(PortPage.Values[0]);
-  if not Result then
-    MsgBox('Enter a port from 1 to 65535.', mbError, MB_OK);
+  Result := True;
+  if CurPageID <> OptionsPage.ID then
+    Exit;
+  try
+    ValidateInitialSettings;
+  except
+    MsgBox(GetExceptionMessage, mbError, MB_OK);
+    Result := False;
+  end;
 end;
 
 function RunTool(ToolName, Arguments: string): Integer;
@@ -159,8 +263,9 @@ function PrepareToInstall(var NeedsRestart: Boolean): string;
 begin
   Result := '';
   try
-    if not ValidPort(PortPage.Values[0]) then
-      RaiseException('Enter a port from 1 to 65535.');
+    NewConfiguration := not FileExists(DataRoot + '\config\appsettings.json');
+    if NewConfiguration then
+      ValidateInitialSettings;
     CheckPath(ExpandConstant('{commonappdata}\mono-tec'));
     CheckPath(ExpandConstant('{app}'));
     CheckPath(DataRoot);
@@ -169,6 +274,7 @@ begin
     CheckPath(DataRoot + '\pki');
     CheckPath(DataRoot + '\config\appsettings.json');
     CheckPath(DataRoot + '\config\web-port.json');
+    CheckPath(DataRoot + '\config\installer-firewall.flag');
     CheckPath(DataRoot + '\logs\service.ready');
     StopService;
     SecureDirectory(DataRoot, '(RX)');
@@ -180,23 +286,84 @@ begin
   end;
 end;
 
-procedure WritePort;
-var
-  Destination, Temp: string;
+procedure ReplaceSetting(var Json: string; Existing, Updated: string);
 begin
-  Destination := DataRoot + '\config\web-port.json';
-  if FileExists(Destination) and (StrToIntDef(Trim(PortPage.Values[0]), 0) = PreviousPort) then
+  if StringChangeEx(Json, Existing, Updated, True) <> 1 then
+    RaiseException('The initial settings template is invalid.');
+end;
+
+procedure WriteInitialSettings;
+var
+  Destination, Temp, Json, Address: string;
+  Template: AnsiString;
+begin
+  Destination := DataRoot + '\config\appsettings.json';
+  if FileExists(Destination) then
     Exit;
+  ExtractTemporaryFile('appsettings.example.json');
+  if not LoadStringFromFile(ExpandConstant('{tmp}\appsettings.example.json'), Template) then
+    RaiseException('Could not load the initial settings template.');
+  Json := String(Template);
+  Address := Lowercase(Trim(SetupPage.Values[0]));
+  ReplaceSetting(Json, '"Address": "localhost"', '"Address": "' + Address + '"');
+  ReplaceSetting(Json, '"Port": 8080', '"Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)));
+  ReplaceSetting(Json, '"RetentionDays": 30', '"RetentionDays": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[3]), 30)));
+  ReplaceSetting(Json, '"EndpointUrl": "opc.tcp://localhost:4840"', '"EndpointUrl": "' + Trim(SetupPage.Values[2]) + '"');
+  if not IsLoopback(Address) then
+    ReplaceSetting(Json, '"Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)),
+      '"AllowInsecureLan": true, "Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)));
+  if not OptionsPage.Values[0] then
+  begin
+    ReplaceSetting(Json, '"SecurityMode": "None"', '"SecurityMode": "SignAndEncrypt"');
+    ReplaceSetting(Json, '"SecurityPolicy": "None"', '"SecurityPolicy": "Basic256Sha256"');
+    ReplaceSetting(Json, '"AllowUnencryptedLoopback": true', '"AllowUnencryptedLoopback": false');
+  end;
   Temp := Destination + '.new';
   CheckPath(Temp);
   try
-    if not SaveStringToFile(Temp, '{"Port":' + IntToStr(StrToIntDef(Trim(PortPage.Values[0]), 8080)) + '}', False) then
-      RaiseException('Could not write the web port configuration.');
-    if not MoveFileEx(Temp, Destination, 9) then
-      RaiseException('Could not replace the web port configuration.');
+    if not SaveStringToFile(Temp, AnsiString(Json), False) then
+      RaiseException('Could not write the initial settings.');
+    if not MoveFileEx(Temp, Destination, 8) then
+      if not FileExists(Destination) then
+        RaiseException('Could not install the initial settings.');
   finally
     DeleteFile(Temp);
   end;
+end;
+
+procedure AddFirewallRule;
+var
+  Address, Port, Marker: string;
+begin
+  Marker := DataRoot + '\config\installer-firewall.flag';
+  CheckPath(Marker);
+  if not SaveStringToFile(Marker, 'managed', False) then
+    RaiseException('Could not record the setup-managed firewall rule.');
+  Address := Trim(SetupPage.Values[0]);
+  Port := IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080));
+  RequireTool('WindowsPowerShell\v1.0\powershell.exe',
+    '-NoProfile -NonInteractive -Command "$ErrorActionPreference = ''Stop''; ' +
+    'Get-NetFirewallRule -Name ''{#FirewallName}'' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ' +
+    'New-NetFirewallRule -Name ''{#FirewallName}'' -DisplayName ''{#Product} Web'' ' +
+    '-Direction Inbound -Action Allow -Protocol TCP -LocalAddress ' + Address +
+    ' -LocalPort ' + Port + ' -Profile Any -RemoteAddress Any | Out-Null"',
+    'Adding the MonoMaint OPC UA firewall rule');
+end;
+
+procedure RemoveFirewallRule;
+var
+  Marker: string;
+begin
+  Marker := DataRoot + '\config\installer-firewall.flag';
+  CheckPath(Marker);
+  if not FileExists(Marker) then
+    Exit;
+  RequireTool('WindowsPowerShell\v1.0\powershell.exe',
+    '-NoProfile -NonInteractive -Command "$ErrorActionPreference = ''Stop''; ' +
+    'Get-NetFirewallRule -Name ''{#FirewallName}'' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"',
+    'Removing the MonoMaint OPC UA firewall rule');
+  if not DeleteFile(Marker) then
+    RaiseException('Could not remove the firewall rule marker.');
 end;
 
 procedure StartService;
@@ -242,8 +409,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    WritePort;
+    if NewConfiguration then
+      WriteInitialSettings;
     StartService;
+    if NewConfiguration and OptionsPage.Values[1] then
+      AddFirewallRule;
   end;
 end;
 
@@ -252,6 +422,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopService;
+    RemoveFirewallRule;
     if ServiceExists then
       RequireTool('sc.exe', 'delete {#Svc}', 'Removing the Windows service');
   end;

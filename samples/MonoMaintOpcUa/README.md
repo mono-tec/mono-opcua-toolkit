@@ -92,19 +92,30 @@ dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release 
 ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
 ~~~
 
-出力は samples/MonoMaintOpcUa/artifacts/installer/MonoMaintOpcUa-Setup.exe です。管理者権限で実行し、Web ポート（既定 8080）を指定します。完了後、同じ PC のブラウザで http://localhost:8080/ を開きます。Web ポートを変更した場合は URL のポートも変更します。
+出力は `samples/MonoMaintOpcUa/artifacts/installer/MonoMaintOpcUa-Setup.exe` です。管理者権限で実行し、初回設定を入力します。
 
-サービス名は MonoMaintOpcUa、表示名は mono-tec MonoMaint OPC UA です。LocalService アカウントで遅延自動起動し、Installer はサービスと Web Host の起動を確認します。上書きインストールでは既存サービスの停止を待ってアプリを更新し、既存の appsettings.json、ログ、証明書を保持して再起動します。アンインストールではサービスの停止後に登録とアプリを削除し、ProgramData の設定・ログ・証明書は次回導入に備えて保持します。
+| 項目 | 初期値 |
+|---|---|
+| Web 待受アドレス | `localhost` |
+| Web ポート | `8080` |
+| OPC UA 接続先 | `opc.tcp://localhost:4840` |
+| ログ保持日数 | 30日 |
+
+既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。同一 PC の KV-X500 シミュレータで暗号化なし・匿名接続を使う場合は、Installer でローカルシミュレータ向けの許可を明示的に選びます。選択しない場合の新規設定は `SignAndEncrypt / Basic256Sha256 / Anonymous` です。実機でユーザー認証を使う場合は後述のとおり設定します。
+
+サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
+
+上書きインストールでは、既存サービスの停止を待って本体を更新し、設定ファイル・ログ・証明書を保持して再起動します。既存の設定がある場合は初回設定画面をスキップします。アンインストールはサービスを停止して登録とアプリを削除し、Installer が登録したファイアウォールルールを解除します。ProgramData の設定・ログ・証明書は再導入に備えて保持します。
 
 | 用途 | 場所 |
 |---|---|
 | アプリ既定配置 | C:\Program Files\mono-tec\MonoMaintOpcUa |
 | 本番設定 | C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json |
-| Installer の Web ポート設定 | C:\ProgramData\mono-tec\MonoMaintOpcUa\config\web-port.json |
+| 以前の Installer によるポート上書き（存在する場合） | C:\ProgramData\mono-tec\MonoMaintOpcUa\config\web-port.json |
 | Serilog | C:\ProgramData\mono-tec\MonoMaintOpcUa\logs\monomaint-YYYYMMDD.log |
 | OPC UA 証明書 | C:\ProgramData\mono-tec\MonoMaintOpcUa\pki |
 
-Installer は LocalService に設定の読み取りとログ・PKI の読み書きを許可します。ログは日単位でローテーションし、30日間保持します。サービスモードは固定の ProgramData を使い、Visual Studio の開発実行は開発用のパスを使います。[ASP.NET Core の Windows サービス ホスティング](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
+Installer は LocalService に設定の読み取りとログ・PKI の読み書きを許可します。ログは日単位でローテーションし、既定で30日間保持します。サービスモードは固定の ProgramData を使い、Visual Studio の開発実行は開発用のパスを使います。[ASP.NET Core の Windows サービス ホスティング](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
 
 ### サービスと Web ポート
 
@@ -121,10 +132,43 @@ Restart-Service MonoMaintOpcUa
 
 ### LAN 内へ公開する場合
 
-1. Web.Address にサービス PC の具体的な LAN IP アドレス、Web.PublicHost に証明書の名前と一致するホスト名、Web.AllowedWindowsGroup に転送を許可する Windows グループを指定します。
-2. Web.CertificatePath に TLS 証明書の PFX のパスを指定します。相対パスは config を基準に解決します。必要な場合は Web.CertificatePassword もローカル設定に追加します。LocalService に PFX の読み取りを許可し、クライアント PC で CA を信頼します。
-3. Windows ファイアウォールでは、管理者が選択したポートへの受信を Private／Domain プロファイルの必要な接続元に限定して許可します。Installer の既定は localhost で、ファイアウォールルールも作成しません。管理者が追加したルールは公開終了時に削除してください。
-4. サービスを再起動し、https://設定したホスト名:ポート/ を開きます。許可グループに属するアカウントでアクセスでき、未許可アカウントが拒否されることを確認します。HTTP のままで LAN へ公開する設定はありません。Web の HTTPS と OPC UA の通信暗号化は個別に設定します。
+Installer で LAN に公開する場合は、Web 待受アドレスにその PC に割り当てられた IPv4 アドレスを入力して、**Allow unauthenticated HTTP access from the LAN** を選択します。例えば待受が `192.168.1.20`、ポートが `8080` の場合は、別端末から `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。この設定では、接続できる利用者が転送画面を操作できます。
+
+**Add a Windows Firewall rule for the web TCP port** も選択すると、Installer が指定した待受アドレス・ポート宛ての TCP 受信ルール `mono-tec.MonoMaintOpcUa.Web` を登録します。接続元アドレスとネットワークプロファイルはともに Any です。既定の localhost 設定ではルールを追加しません。必要な接続元やプロファイルの制限は、導入先の Windows ファイアウォールで調整してください。
+
+既存導入の公開先を変更する場合は、サービスを停止して `appsettings.json` の `Web.Address`、`Web.Port`、`Web.AllowInsecureLan` を変更します。例は次のとおりです。
+
+~~~json
+"Web": {
+  "Address": "192.168.1.20",
+  "Port": 8080,
+  "AllowInsecureLan": true
+}
+~~~
+
+Installer 管理のルールがある場合は、待受ポートやアドレスの変更に合わせて管理者 PowerShell または「セキュリティが強化された Windows Defender ファイアウォール」で更新します。
+
+~~~powershell
+$rule = Get-NetFirewallRule -Name 'mono-tec.MonoMaintOpcUa.Web'
+$rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -LocalPort 8080
+$rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -LocalAddress 192.168.1.20
+~~~
+
+HTTPS に切り替える場合は `AllowInsecureLan` を `false` にし、`PublicHost` を証明書の名前に、`CertificatePath` を PFX ファイルに設定します。必要なら `CertificatePassword` をローカル設定に指定し、LocalService に証明書ファイルの読み取りを許可します。従来どおり `AllowedWindowsGroup` を設定した場合は、指定グループで Windows 認証を使用します。Web の待受設定と OPC UA の暗号化・認証は独立しています。
+
+## ログの設定
+
+Windows サービスのログは既定の `%ProgramData%\mono-tec\MonoMaintOpcUa\logs` に出力されます。Visual Studio での起動時はユーザーのデータフォルダの `logs` を使います。運用データのルートを変更する独自サービス構成では、サービスの起動引数 `--data-dir` に絶対パスを指定し、実行アカウントの権限も設定します。この指定は設定・ログ・PKI に共通です。
+
+~~~json
+"OperationalLogging": {
+  "RetentionDays": 30,
+  "MinimumLevel": "Information",
+  "OpcUaSdkLevel": "Warning"
+}
+~~~
+
+`RetentionDays` は1～365日です。日単位でローテーションし、ログファイルを開くタイミングで保持期間を超過した世代を削除します。アプリと OPC UA SDK のログレベルは個別に変更でき、`Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal` を指定できます。変更後にサービスを再起動してください。起動・終了、CSV の件数と検証結果、PLC 接続、転送・ハンドシェイクの結果を記録します。アプリの運用ログには CSV の内容や認証情報を記録しません。[Serilog のファイル保持設定](https://github.com/serilog/serilog-sinks-file) [OPC UA SDK のログとデータ分類](https://github.com/OPCFoundation/UA-.NETStandard/blob/master/docs/Diagnostics.md)
 
 ## 検証手順
 
