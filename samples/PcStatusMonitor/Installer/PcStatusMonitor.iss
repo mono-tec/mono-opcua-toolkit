@@ -15,50 +15,178 @@ OutputBaseFilename=MonoTec.PcStatusMonitor.Setup
 UninstallDisplayIcon={app}\PcStatusMonitor.exe
 
 [Dirs]
-Name: "{commonappdata}\MonoTec\PcStatusMonitor\config"; Flags: uninsneveruninstall
-Name: "{commonappdata}\MonoTec\PcStatusMonitor\control"; Flags: uninsneveruninstall
-Name: "{commonappdata}\MonoTec\PcStatusMonitor\logs"; Flags: uninsneveruninstall
-Name: "{commonappdata}\MonoTec\PcStatusMonitor\pki"; Flags: uninsneveruninstall
+Name: "{code:StateRoot}\config"; Flags: uninsneveruninstall
+Name: "{code:StateRoot}\control"; Flags: uninsneveruninstall
+Name: "{code:LogDirectory}"; Flags: uninsneveruninstall
+Name: "{code:StateRoot}\pki"; Flags: uninsneveruninstall
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "TaskMaster.xml"; Flags: dontcopy
-Source: "..\config\appsettings.example.json"; DestDir: "{commonappdata}\MonoTec\PcStatusMonitor\config"; DestName: "appsettings.json"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\config\appsettings.example.json"; DestDir: "{code:StateRoot}\config"; DestName: "appsettings.json"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Code]
 const
   TaskName = 'MonoTec PcStatusMonitor';
-  StateRoot = '{commonappdata}\MonoTec\PcStatusMonitor';
-  TaskCreateOrUpdate = 6;
-  TaskLogonServiceAccount = 5;
 
 function FileAttributes(Name: string): Cardinal;
   external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function ReplaceFile(const ExistingFile, NewFile: string; Flags: Cardinal): Boolean;
+  external 'MoveFileExW@kernel32.dll stdcall';
+
+
+var
+  LogDirectoryPage: TInputDirWizardPage;
+  LogRetentionPage: TInputQueryWizardPage;
+
+function StateRoot(Param: string): string;
+var
+  LegacyRoot: string;
+begin
+  Result := ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor');
+  LegacyRoot := ExpandConstant('{commonappdata}\MonoTec\PcStatusMonitor');
+  if not FileExists(Result + '\config\appsettings.json') and
+    FileExists(LegacyRoot + '\config\appsettings.json') then
+    Result := LegacyRoot;
+end;
+
+function LogDirectory(Param: string): string;
+begin
+  Result := RemoveBackslashUnlessRoot(ExpandFileName(Trim(LogDirectoryPage.Values[0])));
+end;
+
+procedure InitializeWizard;
+begin
+  LogDirectoryPage := CreateInputDirPage(wpSelectDir, 'Log folder',
+    'Choose the Serilog output folder.',
+    'Use a dedicated local log folder. Setup grants Local Service modify access to this folder.',
+    False, 'logs');
+  LogDirectoryPage.Add('Log folder');
+  LogDirectoryPage.Values[0] := GetPreviousData('LogDirectory',
+    ExpandConstant('{commonappdata}\mono-tec\PcStatusMonitor\logs'));
+
+  LogRetentionPage := CreateInputQueryPage(LogDirectoryPage.ID, 'Log retention',
+    'Choose how long to keep daily log files.',
+    'Files are rotated daily. Enter a retention period from 1 to 365 days.');
+  LogRetentionPage.Add('Keep logs for (days):', False);
+  LogRetentionPage.Values[0] := GetPreviousData('LogRetentionDays', '30');
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'LogDirectory', LogDirectory(''));
+  SetPreviousData(PreviousDataKey, 'LogRetentionDays', IntToStr(StrToIntDef(LogRetentionPage.Values[0], 30)));
+end;
+
+function AtOrBelow(const Directory, Parent: string): Boolean;
+begin
+  Result := Pos(Uppercase(AddBackslash(Parent)), Uppercase(AddBackslash(Directory))) = 1;
+end;
+
+function ValidateLogSettings: string;
+var
+  RawPath, Directory, Root, InstallDirectory: string;
+  RetentionDays: Integer;
+begin
+  Result := 'Enter a dedicated local log folder, such as C:\ProgramData\mono-tec\PcStatusMonitor\logs.';
+  RawPath := Trim(LogDirectoryPage.Values[0]);
+  if (Length(RawPath) < 4) or (Copy(RawPath, 2, 2) <> ':\') or
+    (Pos('"', RawPath) <> 0) or (Pos(':', Copy(RawPath, 3, Length(RawPath))) <> 0) then
+    Exit;
+  Directory := LogDirectory('');
+  if Length(Directory) < 4 then
+    Exit;
+  Root := StateRoot('');
+  InstallDirectory := WizardDirValue;
+  if AtOrBelow(Root, Directory) or AtOrBelow(InstallDirectory, Directory) or
+    AtOrBelow(Directory, InstallDirectory) or
+    AtOrBelow(Directory, ExpandConstant('{win}')) or
+    AtOrBelow(Directory, Root + '\config') or AtOrBelow(Directory, Root + '\control') or
+    AtOrBelow(Directory, Root + '\pki') then
+    Exit;
+  RetentionDays := StrToIntDef(Trim(LogRetentionPage.Values[0]), 0);
+  if (RetentionDays < 1) or (RetentionDays > 365) then
+  begin
+    Result := 'Enter a log retention period from 1 to 365 days.';
+    Exit;
+  end;
+  Result := '';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  ErrorMessage: string;
+begin
+  Result := True;
+  if CurPageID = LogRetentionPage.ID then
+  begin
+    ErrorMessage := ValidateLogSettings;
+    Result := ErrorMessage = '';
+    if not Result then
+      MsgBox(ErrorMessage, mbError, MB_OK);
+  end;
+end;
+
+function CheckDataPath(Path: string): string;
+var
+  Parent: string;
+  Attributes: Cardinal;
+begin
+  Result := '';
+  repeat
+    Attributes := FileAttributes(Path);
+    if (Attributes <> $FFFFFFFF) and ((Attributes and $400) <> 0) then
+    begin
+      Result := 'A PC Status Monitor data path is a reparse point: ' + Path;
+      Exit;
+    end;
+    Parent := ExtractFileDir(Path);
+    if Parent = Path then
+      Exit;
+    Path := Parent;
+  until Path = '';
+end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
 var
   Paths: TArrayOfString;
   Index: Integer;
-  Attributes: Cardinal;
+  Root: string;
 begin
-  Result := '';
-  SetArrayLength(Paths, 7);
-  Paths[0] := ExpandConstant('{commonappdata}\MonoTec');
-  Paths[1] := ExpandConstant(StateRoot);
-  Paths[2] := Paths[1] + '\config';
-  Paths[3] := Paths[1] + '\control';
-  Paths[4] := Paths[1] + '\logs';
-  Paths[5] := Paths[1] + '\pki';
-  Paths[6] := Paths[2] + '\appsettings.json';
+  Result := ValidateLogSettings;
+  if Result <> '' then
+    Exit;
+  Root := StateRoot('');
+  SetArrayLength(Paths, 6);
+  Paths[0] := Root + '\config\appsettings.json';
+  Paths[1] := Root + '\config\logging.json';
+  Paths[2] := Root + '\control';
+  Paths[3] := Root + '\pki';
+  Paths[4] := LogDirectory('');
+  Paths[5] := Root + '\config\logging.json.tmp';
   for Index := 0 to GetArrayLength(Paths) - 1 do
   begin
-    Attributes := FileAttributes(Paths[Index]);
-    if (Attributes <> $FFFFFFFF) and ((Attributes and $400) <> 0) then
-    begin
-      Result := 'A PC Status Monitor data path is a reparse point: ' + Paths[Index];
+    Result := CheckDataPath(Paths[Index]);
+    if Result <> '' then
       Exit;
-    end;
   end;
+end;
+
+procedure SaveLogSettings;
+var
+  Directory, Configuration, SettingsFile, TemporaryFile: string;
+begin
+  Directory := LogDirectory('');
+  StringChangeEx(Directory, '\', '\\', True);
+  Configuration := '{"Directory":"' + Directory + '","RetentionDays":' +
+    IntToStr(StrToIntDef(Trim(LogRetentionPage.Values[0]), 30)) + '}';
+  SettingsFile := StateRoot('') + '\config\logging.json';
+  TemporaryFile := SettingsFile + '.tmp';
+  if not SaveStringToFile(TemporaryFile, Utf8Encode(Configuration), False) then
+    RaiseException('Could not write logging.json.');
+  if not ReplaceFile(TemporaryFile, SettingsFile, 1) then
+    RaiseException('Could not replace logging.json.');
 end;
 
 procedure GrantLocalService(const Directory, Rights: string);
@@ -110,9 +238,10 @@ end;
 
 procedure RegisterTask;
 var
-  Folder, Task: Variant;
+  Folder, Task, Document: Variant;
   Template: AnsiString;
-  Xml, Enabled: string;
+  Xml, Enabled, TaskXmlFile: string;
+  ExitCode: Integer;
 begin
   Folder := TaskFolder;
   Enabled := 'false';
@@ -127,17 +256,23 @@ begin
   StringChangeEx(Xml, '@@START@@', GetDateTimeString('yyyy-mm-dd"T"hh:nn:ss', '-', ':'), True);
   StringChangeEx(Xml, '@@ENABLED@@', Enabled, True);
   StringChangeEx(Xml, '@@COMMAND@@', XmlText(ExpandConstant('{app}\PcStatusMonitor.exe')), True);
-  StringChangeEx(Xml, '@@CONFIG@@', XmlText(ExpandConstant(StateRoot + '\config\appsettings.json')), True);
+  StringChangeEx(Xml, '@@CONFIG@@', XmlText(StateRoot('') + '\config\appsettings.json'), True);
   StringChangeEx(Xml, '@@DIRECTORY@@', XmlText(ExpandConstant('{app}')), True);
+
+  TaskXmlFile := ExpandConstant('{tmp}\PcStatusMonitor.Task.xml');
+  Document := CreateOleObject('Msxml2.DOMDocument.6.0');
+  Document.async := False;
+  Document.resolveExternals := False;
+  if not Document.loadXML(Xml) then
+    RaiseException('Could not parse the scheduled task XML: ' + Document.parseError.reason);
+  Document.save(TaskXmlFile);
   Log('Registering scheduled task: ' + TaskName);
-  try
-    // TASK_LOGON_SERVICE_ACCOUNT requires an empty VARIANT password.
-    Task := Folder.RegisterTask(TaskName, Xml, TaskCreateOrUpdate, 'S-1-5-19', Null,
-      TaskLogonServiceAccount, Null);
-  except
-    Log('Task registration failed: ' + GetExceptionMessage);
-    RaiseException('Could not register the PC Status Monitor task: ' + GetExceptionMessage);
-  end;
+  if not ExecAndLogOutput(ExpandConstant('{sys}\schtasks.exe'),
+    '/Create /TN "' + TaskName + '" /XML "' + TaskXmlFile + '" /F /HRESULT',
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode, nil) then
+    RaiseException('Could not start schtasks.exe. Windows error: ' + IntToStr(ExitCode));
+  if ExitCode <> 0 then
+    RaiseException(Format('Could not register the PC Status Monitor task (0x%.8x). See the schtasks output in the setup log.', [ExitCode]));
   Log('Scheduled task registered: ' + TaskName);
 end;
 
@@ -145,10 +280,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    GrantLocalService(ExpandConstant(StateRoot + '\config'), 'RX');
-    GrantLocalService(ExpandConstant(StateRoot + '\control'), 'RX');
-    GrantLocalService(ExpandConstant(StateRoot + '\logs'), 'M');
-    GrantLocalService(ExpandConstant(StateRoot + '\pki'), 'M');
+    GrantLocalService(StateRoot('') + '\config', 'RX');
+    GrantLocalService(StateRoot('') + '\control', 'RX');
+    GrantLocalService(LogDirectory(''), 'M');
+    GrantLocalService(StateRoot('') + '\pki', 'M');
+    SaveLogSettings();
     RegisterTask;
   end;
 end;

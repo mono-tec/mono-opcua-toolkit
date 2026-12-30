@@ -44,6 +44,17 @@ string testLogs = Path.Combine(Path.GetTempPath(), "MonoTec.PcStatusChecks", Gui
 Directory.CreateDirectory(testLogs);
 try
 {
+    PcStatusLogSettings fallback = PcStatusLog.ReadSettings(testLogs, 42);
+    Check(fallback == new PcStatusLogSettings(PcStatusLog.DefaultDirectory, 42), "logging falls back to appsettings");
+    string wizardDirectory = Path.Combine(testLogs, "logs \u65e5\u672c\u8a9e");
+    string loggingFile = Path.Combine(testLogs, "logging.json");
+    File.WriteAllText(loggingFile, JsonSerializer.Serialize(new PcStatusLogSettings(wizardDirectory, 15)));
+    Check(PcStatusLog.ReadSettings(testLogs, 42) == new PcStatusLogSettings(wizardDirectory, 15),
+        "installer log folder and retention settings take precedence");
+    File.WriteAllText(loggingFile, JsonSerializer.Serialize(new PcStatusLogSettings(wizardDirectory, 0)));
+    Expect<JsonException>(() => PcStatusLog.ReadSettings(testLogs, 42));
+    File.WriteAllText(loggingFile, JsonSerializer.Serialize(new PcStatusLogSettings("relative", 30)));
+    Expect<JsonException>(() => PcStatusLog.ReadSettings(testLogs, 42));
     DateTime day = DateTime.Now.Date;
     string expired = Path.Combine(testLogs, FormattableString.Invariant($"pc-status-{day.AddDays(-40):yyyyMMdd}.log"));
     string recent = Path.Combine(testLogs, FormattableString.Invariant($"pc-status-{day.AddDays(-5):yyyyMMdd}.log"));

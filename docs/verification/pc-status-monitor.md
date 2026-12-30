@@ -35,3 +35,9 @@ Windows x64、.NET SDK `10.0.400`、OPC Foundation UA .NET Client `2.0.4` を使
 | 導入後の確認（#10） | 実インストール・アンインストール、Local Service での1分周期動作、外付け HDD の抜き差し、PC Status Monitor からの PLC/HMI 受信を対象端末で確認する |
 
 管理者は `ReadWriteVariables` で KV-X500 と VT-STUDIO のシミュレータ間の表示まで確認済み。上表の PC Status Monitor の導入後の検証は別途実施する。
+
+## 2026-12-30 タスク登録方式とログ設定ウィザード
+
+`RegisterTask` 呼び出しでセットアップが停止した報告を受け、既存の Windows 管理サンプルと同様に UTF-16LE の XML を `schtasks /Create /XML` で取り込むよう変更した。`schtasks` の出力はセットアップログに残る。
+
+ソリューションのビルド（警告・エラー0件）、オフライン確認4本、Windows x64 自己完結の発行、インストーラのコンパイルが成功。ウィザードの既定ログ先、カスタムの日本語パス、保持日数の範囲を検証用セットアップで確認した。Inno Setup が生成した UTF-16LE のタスク XML は Windows の `TASK_VALIDATE_ONLY` を通過した。対象端末での登録・起動・解除は確認待ち。

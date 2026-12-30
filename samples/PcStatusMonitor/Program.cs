@@ -22,15 +22,14 @@ static int Run(string[] args)
 
     try
     {
-        string logDirectory = Path.Combine(PcStatusLog.ProgramDataRoot, "logs");
-
         string config = Path.GetFullPath(args[1]);
         AppSettings settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(config), AppSettings.JsonOptions)
             ?? throw new JsonException("A settings object is required.");
         DateTimeField[] timeLayout = settings.Validate();
         string configDirectory = Path.GetDirectoryName(config)!;
         string baseDirectory = Directory.GetParent(configDirectory)?.FullName ?? configDirectory;
-        Log.Logger = PcStatusLog.Create(logDirectory, settings.LogRetentionDays);
+        PcStatusLogSettings logging = PcStatusLog.ReadSettings(configDirectory, settings.LogRetentionDays);
+        Log.Logger = PcStatusLog.Create(logging.Directory, logging.RetentionDays);
 
         using var mutex = new Mutex(false, settings.MutexKey);
         bool acquired;
