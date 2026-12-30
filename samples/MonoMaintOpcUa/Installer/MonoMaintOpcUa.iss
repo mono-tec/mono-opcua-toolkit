@@ -51,13 +51,28 @@ begin
   Result := ExpandConstant('{commonappdata}\mono-tec\MonoMaintOpcUa');
 end;
 
-procedure CheckPath(Path: string);
+function CheckedPathExists(Path: string): Boolean;
 var
   Attributes: LongWord;
+  ErrorCode: Integer;
 begin
   Attributes := GetFileAttributes(Path);
-  if (Attributes <> $FFFFFFFF) and ((Attributes and $400) <> 0) then
+  Result := Attributes <> $FFFFFFFF;
+  if not Result then
+  begin
+    ErrorCode := DLLGetLastError;
+    if (ErrorCode <> 2) and (ErrorCode <> 3) then
+      RaiseException('Setup cannot access ' + Path + ' (' + IntToStr(ErrorCode) + ': ' +
+        SysErrorMessage(ErrorCode) + '). Check permissions in an elevated PowerShell window.');
+  end
+  else if (Attributes and $400) <> 0 then
     RaiseException('Reparse points are not allowed in setup paths: ' + Path);
+end;
+
+procedure CheckPath(Path: string);
+begin
+  if not CheckedPathExists(Path) then
+    Log('Setup path does not exist yet: ' + Path);
 end;
 
 function InRange(Value: string; Maximum: Integer): Boolean;
@@ -173,7 +188,12 @@ end;
 
 procedure InitializeWizard;
 begin
-  ExistingConfiguration := FileExists(DataRoot + '\config\appsettings.json');
+  try
+    ExistingConfiguration := CheckedPathExists(DataRoot + '\config\appsettings.json');
+  except
+    Log(GetExceptionMessage);
+    ExistingConfiguration := True;
+  end;
   if ExistingConfiguration then
     SetupPage := CreateInputQueryPage(wpSelectDir, 'Existing configuration',
       'Keep the installed configuration or change the web port.',
@@ -372,21 +392,38 @@ begin
   RaiseException('Timed out waiting for the service to stop.');
 end;
 
+procedure RunAcl(Path, Options: string);
+var
+  Arguments: string;
+  ExitCode: Integer;
+begin
+  Arguments := '"' + Path + '" /L';
+  if Options <> '' then
+    Arguments := Arguments + ' ' + Options;
+  Log('icacls.exe ' + Arguments);
+  ExitCode := RunTool('icacls.exe', Arguments);
+  Log('icacls.exe exit code: ' + IntToStr(ExitCode));
+  if ExitCode <> 0 then
+    RaiseException('Could not inspect or update permissions for ' + Path + ' (icacls exit ' +
+      IntToStr(ExitCode) + '). See the Setup log for details.');
+end;
+
 procedure SecureDirectory(Path, LocalServiceRights: string);
 begin
   CheckPath(Path);
   if not ForceDirectories(Path) then
     RaiseException('Could not create ' + Path);
-  RequireTool('icacls.exe', '"' + Path + '" /inheritance:r /grant:r ' +
-    '"*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:' + LocalServiceRights + '"',
-    'Setting permissions for ' + Path);
+  RunAcl(Path, '/grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:' +
+    LocalServiceRights + '"');
+  RunAcl(Path, '/inheritancelevel:r');
+  RunAcl(Path, '');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
 begin
   Result := '';
   try
-    NewConfiguration := not FileExists(DataRoot + '\config\appsettings.json');
+    NewConfiguration := not CheckedPathExists(DataRoot + '\config\appsettings.json');
     if ExistingConfiguration = NewConfiguration then
     begin
       Result := 'The settings file changed while Setup was open. Close Setup and run it again.';
@@ -418,8 +455,13 @@ begin
     CheckPath(DataRoot + '\config\installer-firewall.flag');
     CheckPath(DataRoot + '\logs\service.ready');
     StopService;
-    SecureDirectory(DataRoot, '(RX)');
-    SecureDirectory(DataRoot + '\config', '(OI)(CI)(RX)');
+    SecureDirectory(DataRoot, 'RX');
+    try
+      RunAcl(ExtractFileDir(DataRoot), '');
+    except
+      Log('Could not inspect the shared parent ACL: ' + GetExceptionMessage);
+    end;
+    SecureDirectory(DataRoot + '\config', '(OI)(CI)RX');
     SecureDirectory(DataRoot + '\logs', '(OI)(CI)M');
     SecureDirectory(DataRoot + '\pki', '(OI)(CI)M');
   except
@@ -556,13 +598,14 @@ begin
   PortPath := DataRoot + '\config\web-port.json';
   if not FileExists(ExpandConstant('{app}\MonoMaintOpcUa.exe')) or not FileExists(SettingsPath) then
     RaiseException('The installed application executable or settings file is missing.');
-  RequireTool('icacls.exe', '"' + ExpandConstant('{app}') + '" /grant:r "*S-1-5-19:(OI)(CI)RX"',
-    'Granting LocalService access to the application directory');
-  RequireTool('icacls.exe', '"' + SettingsPath + '" /grant:r "*S-1-5-19:R"',
-    'Granting LocalService access to the settings file');
-  if FileExists(PortPath) then
-    RequireTool('icacls.exe', '"' + PortPath + '" /grant:r "*S-1-5-19:R"',
-      'Granting LocalService access to the existing port settings');
+  RunAcl(ExpandConstant('{app}'), '/grant:r "*S-1-5-19:(OI)(CI)RX"');
+  RunAcl(SettingsPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
+  RunAcl(SettingsPath, '');
+  if CheckedPathExists(PortPath) then
+  begin
+    RunAcl(PortPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
+    RunAcl(PortPath, '');
+  end;
 end;
 
 procedure LogStartupDiagnostics;
@@ -578,6 +621,8 @@ begin
     ExitCode := RunTool('sc.exe', 'queryex {#Svc}');
     Log('sc.exe queryex exit code: ' + IntToStr(ExitCode));
     ExitCode := RunTool('icacls.exe', '"' + DataRoot + '"');
+    ExitCode := RunTool('icacls.exe', '"' + ExtractFileDir(DataRoot) + '"');
+    ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\config"');
     ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\config\appsettings.json"');
     ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\logs"');
     ExitCode := RunTool('icacls.exe', '"' + DataRoot + '\pki"');

@@ -183,6 +183,33 @@ Restart-Service MonoMaintOpcUa
 4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。ProgramData の `logs\monomaint-YYYYMMDD.log` には、起動段階、使用した設定ファイル、ポート競合などの診断を記録します。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、LocalService のアクセス権を Setup・Windows のログと突き合わせます。
 5. サービスが実行中になったら設定した URL で Web 画面を確認します。修正後の Installer で、設定を保持した再インストールとサービスの再起動を確認します。
 
+### LocalService の保存先とアクセス権
+
+管理者として起動した PowerShell で確認してください。通常権限の PowerShell から ProgramData のアプリ専用フォルダを参照できない場合があります。通常権限でのアクセス拒否だけでは、LocalService のアクセス可否は判断できません。
+
+~~~powershell
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+$root = Join-Path $env:ProgramData 'mono-tec\MonoMaintOpcUa'
+icacls.exe (Split-Path -Parent $root)
+foreach ($path in @($root, "$root\config", "$root\logs", "$root\pki")) {
+    icacls.exe $path
+}
+~~~
+
+Installer はアプリ専用フォルダの ACL を再インストールでも再適用します。まず以下の権限を明示的に付与し、その後で親から継承した権限を除きます。共有の `%ProgramData%\mono-tec` は状態のみ確認し、ACL は変更しません。
+
+| 対象 | Administrators／SYSTEM | LocalService |
+|---|---|---|
+| `MonoMaintOpcUa` データルート | フルコントロール | 読み取り・実行 |
+| `config` | フルコントロール | 読み取り・実行。既存設定ファイルは読み取り |
+| `logs`、`pki` | フルコントロール | 変更 |
+
+`config`、`logs`、`pki` の権限は、通常の継承が有効な子フォルダ・ファイルにも適用されます。個別に継承を無効化したファイルや明示的な拒否がある場合は、その項目の ACL を確認してください。データや秘密鍵の ACL を一括で初期化する処理は行いません。管理者の PowerShell でもアクセスが拒否される場合は、対象フォルダの所有者と明示的な拒否を確認し、管理者がアクセスを復旧してから Setup を再実行してください。共有親フォルダ全体の ACL 緩和は不要です。[icacls の権限・継承の仕様](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls)
+
+起動時のファイルログは `--data-dir` で指定したルートの `logs\monomaint-YYYYMMDD.log` です。サービス登録の既定値は `C:\ProgramData\mono-tec\MonoMaintOpcUa\logs\monomaint-YYYYMMDD.log` になります。ログフォルダ自体を開けない場合はアプリのファイルに記録できないため、Setup ログの `icacls.exe` の引数と終了コード、およびコンソールに出力されるエラーコードとログパスを照合してください。
+
 ### LAN 内へ公開する場合
 
 Installer の [Network options](#network-options) で LAN HTTP を選択した場合、別端末から指定した Web 待受アドレス・ポートでアクセスします。例えば待受が `192.168.1.20`、ポートが `8080` の場合は `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。

@@ -16,6 +16,7 @@ using Serilog;
 const string serviceName = "MonoMaintOpcUa";
 string startupStage = "building the host configuration";
 string? settingsPath = null;
+string? logDirectory = null;
 int? webPort = null;
 Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
 try
@@ -28,6 +29,7 @@ try
     });
     var paths = HostPaths.Resolve(builder.Configuration["data-dir"], serviceMode);
     settingsPath = paths.Settings;
+    logDirectory = paths.Logs;
 
     startupStage = "opening the startup log";
     Directory.CreateDirectory(paths.Logs);
@@ -168,7 +170,9 @@ catch (Exception ex)
     };
     Log.Fatal("MonoMaint failed while {Stage}. {ErrorType}/{CauseType} (0x{HResult:X8}), settings {SettingsFile}, port {Port}. {Hint}",
         startupStage, ex.GetType().Name, cause.GetType().Name, cause.HResult, settingsPath, webPort, hint);
-    Console.Error.WriteLine($"MonoMaint OPC UA failed while {startupStage} ({cause.GetType().Name}). {hint}");
+    Console.Error.WriteLine($"MonoMaint OPC UA failed while {startupStage} ({cause.GetType().Name}, 0x{cause.HResult:X8}). {hint}");
+    if (logDirectory is not null)
+        Console.Error.WriteLine($"Log directory: {logDirectory}");
     return 1;
 }
 finally
