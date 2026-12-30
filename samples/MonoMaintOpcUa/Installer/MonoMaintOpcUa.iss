@@ -183,7 +183,7 @@ begin
   SetupPage.Values[2] := 'opc.tcp://localhost:4840';
   SetupPage.Values[3] := '30';
   OptionsPage := CreateInputOptionPage(SetupPage.ID, 'Network options', 'Choose optional exposure.',
-    'LAN HTTP lets reachable users open the transfer UI. Enable unencrypted OPC UA only for an authorized local simulator.',
+    'Unencrypted OPC UA requires a loopback OPC UA endpoint. Firewall and LAN HTTP options require a LAN IPv4 web listen address.',
     False, False);
   OptionsPage.Add('Allow unencrypted OPC UA to the local simulator');
   OptionsPage.Add('Add a Windows Firewall rule for the web TCP port');

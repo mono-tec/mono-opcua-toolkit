@@ -103,7 +103,29 @@ ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
 | OPC UA 接続先 | `opc.tcp://localhost:4840` |
 | ログ保持日数 | 30日 |
 
-既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。同一 PC の KV-X500 シミュレータで暗号化なし・匿名接続を使う場合は、Installer でローカルシミュレータ向けの許可を明示的に選びます。この選択肢は OPC UA 接続先がループバックの場合だけ有効で、Web の待受先とは独立しています。選択しない場合の新規設定は `SignAndEncrypt / Basic256Sha256 / Anonymous` です。実機でユーザー認証を使う場合は後述のとおり設定します。
+既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。
+
+### Network options
+
+Web 待受アドレスはブラウザが接続するこの PC のアドレスです。OPC UA 接続先はこの PC から接続する PLC またはシミュレータのアドレスです。2つの設定は独立しています。例えば、Web 待受が `localhost` でも、ネットワーク上の実機 PLC に接続できます。
+
+| 設定項目 | 選択可能となる条件 | 設定内容 |
+|---|---|---|
+| Allow unencrypted OPC UA to the local simulator | OPC UA 接続先がループバック（例 `localhost`、`127.0.0.1`、`[::1]`） | ローカルシミュレータへの非暗号化・匿名 OPC UA 接続を許可 |
+| Add a Windows Firewall rule for the web TCP port | Web 待受に具体的な LAN IPv4 アドレスを入力した場合 | 指定した待受アドレス・TCP ポートへの受信ルールを追加 |
+| Allow unauthenticated HTTP access from the LAN | Web 待受に具体的な LAN IPv4 アドレスを入力した場合 | LAN から Web 画面への未認証 HTTP アクセスを許可。Installer で LAN 待受を選んだ場合はチェックが必要 |
+
+すべて既定では未チェックです。LAN に公開するには、実際にこの PC に割り当てられた IPv4 アドレスを入力してください。Web 待受が `localhost` やループバックの場合は、Firewall と LAN HTTP の項目が無効になります。OPC UA 接続先が非ループバックの場合は、非暗号化 OPC UA の項目が無効になります。Back で待受アドレスや OPC UA 接続先を変更すると、それぞれに対応する項目のチェックが解除されます。
+
+| 利用パターン | Web 待受アドレス | OPC UA 接続先の例 | 選ぶ項目 |
+|---|---|---|---|
+| 同じ PC のローカルシミュレータ | `localhost` | `opc.tcp://localhost:4840` | 暗号化なしでシミュレータに接続する場合は **Allow unencrypted OPC UA to the local simulator** |
+| 実機 PLC・Web は同じ PC だけで利用 | `localhost` | `opc.tcp://192.168.1.50:4840` | なし。OPC UA の暗号化を維持 |
+| 実機 PLC・Web は LAN 内の別端末から利用 | `192.168.1.20`（アプリをインストールする PC の IP） | `opc.tcp://192.168.1.50:4840` | **Allow unauthenticated HTTP access from the LAN**。Installer で受信ルールを作る場合は **Add a Windows Firewall rule for the web TCP port** も選択 |
+
+非暗号化 OPC UA を選ばない場合、新規設定は `SignAndEncrypt / Basic256Sha256 / Anonymous` です。実機でユーザー認証を使う場合は、[OPC UA 接続設定](#opc-ua-接続設定)に従って `appsettings.json` を変更してください。
+
+未認証 HTTP では利用者の認証も Web 通信の暗号化も行われません。画面で取り込んだ CSV は平文で通信し、画面にアクセスできる端末からは PLC への転送を操作できます。信頼できるネットワーク内で使い、インターネットには公開しないでください。接続元の制限や HTTPS が必要な場合は、[LAN 内へ公開する場合](#lan-内へ公開する場合)の設定を確認してください。
 
 サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
 
@@ -134,7 +156,7 @@ Restart-Service MonoMaintOpcUa
 
 ### LAN 内へ公開する場合
 
-Installer で LAN に公開する場合は、Web 待受アドレスにその PC に割り当てられた IPv4 アドレスを入力して、**Allow unauthenticated HTTP access from the LAN** を選択します。localhost やループバックを指定すると、LAN HTTP とファイアウォールの項目は無効になり、チェックも解除されます。待受アドレスを変更した場合は LAN 公開の選択を確認し直してください。例えば待受が `192.168.1.20`、ポートが `8080` の場合は、別端末から `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。この設定では、接続できる利用者が転送画面を操作できます。
+Installer の [Network options](#network-options) で LAN HTTP を選択した場合、別端末から指定した Web 待受アドレス・ポートでアクセスします。例えば待受が `192.168.1.20`、ポートが `8080` の場合は `http://192.168.1.20:8080/` を開きます。HTTP 公開に証明書は不要です。
 
 **Add a Windows Firewall rule for the web TCP port** も選択すると、Installer が指定した待受アドレス・ポート宛ての TCP 受信ルール `mono-tec.MonoMaintOpcUa.Web` を登録します。接続元アドレスとネットワークプロファイルはともに Any です。既定の localhost 設定ではルールを追加しません。必要な接続元やプロファイルの制限は、導入先の Windows ファイアウォールで調整してください。
 
