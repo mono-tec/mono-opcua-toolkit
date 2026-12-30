@@ -10,6 +10,7 @@ DefaultDirName={autopf}\MonoTec\PcStatusMonitor
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+SetupLogging=yes
 OutputBaseFilename=MonoTec.PcStatusMonitor.Setup
 UninstallDisplayIcon={app}\PcStatusMonitor.exe
 
@@ -128,8 +129,16 @@ begin
   StringChangeEx(Xml, '@@COMMAND@@', XmlText(ExpandConstant('{app}\PcStatusMonitor.exe')), True);
   StringChangeEx(Xml, '@@CONFIG@@', XmlText(ExpandConstant(StateRoot + '\config\appsettings.json')), True);
   StringChangeEx(Xml, '@@DIRECTORY@@', XmlText(ExpandConstant('{app}')), True);
-  Task := Folder.RegisterTask(TaskName, Xml, TaskCreateOrUpdate, 'S-1-5-19', '',
-    TaskLogonServiceAccount, '');
+  Log('Registering scheduled task: ' + TaskName);
+  try
+    // TASK_LOGON_SERVICE_ACCOUNT requires an empty VARIANT password.
+    Task := Folder.RegisterTask(TaskName, Xml, TaskCreateOrUpdate, 'S-1-5-19', Null,
+      TaskLogonServiceAccount, Null);
+  except
+    Log('Task registration failed: ' + GetExceptionMessage);
+    RaiseException('Could not register the PC Status Monitor task: ' + GetExceptionMessage);
+  end;
+  Log('Scheduled task registered: ' + TaskName);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
