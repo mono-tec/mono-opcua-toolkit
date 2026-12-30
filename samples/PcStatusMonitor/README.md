@@ -4,7 +4,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 ## インストール
 
-1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。既定では `%ProgramFiles%\MonoTec\PcStatusMonitor` に配置されます。
+1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。更新時は以前のインストール先を引き継ぎます。旧パスから移設する場合は、アンインストールしてから新しい既定先へインストールしてください。ProgramData の設定、ログ、PKI は引き継がれます。
 2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定の保存先は `C:\ProgramData\mono-tec\PcStatusMonitor\logs`、保持日数は30日です。
 3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。従来の `%ProgramData%\MonoTec\PcStatusMonitor\config\appsettings.json` が存在し、新しい配置先に設定がない場合は、従来のデータ配置先を使います。PLC のエンドポイントと5変数の NodeId を確認し、`DateTimeLayout` に `auPcDateTime[0..7]` と同じ順序で8項目を指定します。サンプルでは配列順を空にしているため、入力するまで通信を開始できません。
 4. タスクスケジューラの `MonoTec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
@@ -30,7 +30,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 ## ログと終了コード
 
-Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各ノードの書き込み結果、Heartbeat の読み書き、切断の OPC UA ステータスと異常を記録します。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。設定を読み取れない場合はコンソールまたはタスクの終了コードで確認します。
+Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各ノードの書き込み結果、Heartbeat の読み書き、切断の OPC UA ステータスと異常を記録します。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。ログが見つからない場合は、タスクの「状態」「前回の実行結果」「操作」の `--config` パスを確認します。旧インストールからの更新では旧配置先のパスが指定される場合があります。`DateTimeLayout` が空のときはエラー `2` で終了します。
 
 | コード | 意味 |
 | --- | --- |

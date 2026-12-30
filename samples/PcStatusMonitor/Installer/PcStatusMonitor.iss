@@ -6,7 +6,7 @@
 AppId=MonoTec.PcStatusMonitor
 AppName=MonoTec PC Status Monitor
 AppVersion=0.1.0
-DefaultDirName={autopf}\MonoTec\PcStatusMonitor
+DefaultDirName={autopf}\mono-tec\PcStatusMonitor
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
