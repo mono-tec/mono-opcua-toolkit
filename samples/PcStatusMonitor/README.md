@@ -9,7 +9,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 3. インストール先の `config\appsettings.json` を管理者権限で編集します。移行時は、新しい配置先にファイルがない場合に限り、旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
 4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
 
-`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。同じ PC の隔離された `Security None` の KV-X500 シミュレータを使用するときは、`Connection.EndpointUrl` を `opc.tcp://localhost:4840` にし、`Connection.AllowUnencryptedLoopback` を `true` に設定します。別 PC や実 PLC の接続では、タスクの実行アカウントと新しい PKI フォルダで OPC UA 証明書の信頼を設定します。
+`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。初回に配置する `appsettings.json` は、同じ PC の隔離された `Security None` の KV-X500 シミュレータ用です。`EndpointUrl` は `opc.tcp://localhost:4840`、`AllowUnencryptedLoopback` は `true`、`TimeoutSeconds` は `15` です。別 PC や実 PLC に接続する場合は、接続先を変更し、`AllowUnencryptedLoopback` を `false` にしたうえで、タスクの実行アカウントと PKI フォルダで OPC UA 証明書の信頼を設定します。更新時は既存の `appsettings.json` を引き継ぐため、運用中のファイルにこの設定を適用する場合は手動で編集します。
 
 タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI はアンインストール後も保持します。
 
