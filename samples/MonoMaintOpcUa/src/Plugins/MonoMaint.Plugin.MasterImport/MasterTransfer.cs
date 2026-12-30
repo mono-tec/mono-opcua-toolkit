@@ -33,11 +33,12 @@ public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options
             reportProgress("PLC に接続しています。");
             await using IMasterPlcSession session = await plc.ConnectAsync(ct);
             stage = "事前確認";
-            reportProgress("PLC の待機状態と配列定義を確認しています。");
+            reportProgress("PLC の待機状態・配列定義・件数ノードを確認しています。");
             MasterPlcState initial = await session.ReadStateAsync(ct);
             if (initial.Request || initial.Complete)
                 return new(false, "更新要求または更新完了が ON です。PLC の状態を確認してください。", true);
             await session.VerifyLayoutAsync(ct);
+            _ = await session.ReadCountAsync(ct);
 
             stage = "配列・件数の書き込み";
             reportProgress("配列と件数を書き込んでいます。");
@@ -46,6 +47,12 @@ public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options
             for (int index = 0; index < rows.Length; index++)
                 payload[index] = rows[index].Value;
             await session.WritePayloadAsync(payload, (ushort)rows.Length, ct);
+
+            stage = "件数の読み戻し";
+            reportProgress("PLC に書き込んだ件数を確認しています。");
+            ushort receivedCount = await session.ReadCountAsync(ct);
+            if (receivedCount != rows.Length)
+                throw new TransferProtocolException($"件数の読み戻しが一致しません（送信: {rows.Length}、受信: {receivedCount}）。");
 
             stage = "更新要求";
             MasterPlcState beforeRequest = await session.ReadStateAsync(ct);

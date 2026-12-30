@@ -124,6 +124,8 @@ try
     }
 
     app.Logger.LogInformation("MonoMaint OPC UA listener on port {Port}; data root {Root}", web.Port, paths.Root);
+    app.Logger.LogInformation("Application settings: {SettingsFile}. OPC UA security: {Mode} / {Policy} / {Authentication}",
+        paths.Settings, connection.EffectiveSecurityMode, connection.EffectiveSecurityPolicy, connection.AuthenticationMode);
     await app.RunAsync();
     return 0;
 }

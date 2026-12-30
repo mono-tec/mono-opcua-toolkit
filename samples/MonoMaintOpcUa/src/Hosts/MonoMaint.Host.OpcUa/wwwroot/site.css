@@ -20,7 +20,7 @@ p { margin: 0 0 14px; color: var(--muted); }
 .cards { display: grid; gap: 14px; }
 .card-link { display: block; text-decoration: none; color: inherit; }
 .card-link:hover { border-color: var(--blue); }
-.actions, .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 button { padding: 8px 14px; border-radius: 5px; border: 1px solid var(--line); background: white; color: inherit; font: inherit; cursor: pointer; }
 button.primary { background: var(--blue); border-color: var(--blue); color: white; }
 button:disabled { cursor: default; opacity: .55; }

@@ -34,13 +34,13 @@ var plc = new FakePlc();
 MasterTransfer transfer = CreateTransfer(plc);
 Check(!(await Run(transfer, Parse("No,Value\n1,"))).Succeeded && plc.Events.Count == 0, "invalid never connects");
 Check(await Run(transfer, normal) is { Succeeded: true }, "normal transfer");
-Check(plc.Events.SequenceEqual(["Connect", "Read", "Verify", "Write", "Read", "On", "Read", "Off", "Read", "Close", "Dispose"]), "handshake order");
+Check(plc.Events.SequenceEqual(["Connect", "Read", "Verify", "ReadCount", "Write", "ReadCount", "Read", "On", "Read", "Off", "Read", "Close", "Dispose"]), "handshake order");
 Check(plc.Count == 7 && plc.Values is { Length: 1000 } && plc.Values[0] == "ABCDE" &&
     plc.Values.Skip(7).All(value => value == ""), "count, string type and padding");
 
 plc = new();
 Check((await Run(CreateTransfer(plc), full)).Succeeded && plc.Count == 1000 &&
-    plc.Values![^1] == full.Rows[^1].Value, "1000-row transfer");
+    plc.Values!.SequenceEqual(full.Rows.Select(row => row.Value)), "all 1000 rows transferred");
 
 foreach (var blocked in new[] { new FakePlc { Request = true }, new FakePlc { Complete = true } })
     Check(await Run(CreateTransfer(blocked), normal) is { Succeeded: false, RequiresPlcCheck: true } &&
@@ -50,6 +50,15 @@ plc = new() { FailLayout = true };
 Check(!(await Run(CreateTransfer(plc), normal)).Succeeded && !plc.Events.Contains("Write"), "invalid variable layout");
 plc = new() { FailPayload = true };
 Check(!(await Run(CreateTransfer(plc), normal)).Succeeded && !plc.Events.Contains("On"), "bad payload status suppresses request");
+plc = new() { FailCountCheck = true };
+Check(!(await Run(CreateTransfer(plc), normal)).Succeeded && !plc.Events.Contains("Write") && !plc.Events.Contains("On"),
+    "missing or unreadable count node stops all writes");
+plc = new() { FailCountReadback = true };
+Check(!(await Run(CreateTransfer(plc), normal)).Succeeded && plc.Events.Contains("Write") && !plc.Events.Contains("On"),
+    "count readback failure suppresses request");
+plc = new() { CountReadback = 6 };
+Check(await Run(CreateTransfer(plc), normal) is { Succeeded: false, RequiresPlcCheck: false } && !plc.Events.Contains("On"),
+    "count mismatch suppresses request");
 plc = new() { BusyAfterPayload = true };
 Check(await Run(CreateTransfer(plc), normal) is { Succeeded: false, RequiresPlcCheck: true } &&
       !plc.Events.Contains("On"), "state changed during payload write");
@@ -121,6 +130,9 @@ sealed class FakePlc : IMasterPlc, IMasterPlcSession
     public bool Complete { get; set; }
     public bool FailLayout { get; init; }
     public bool FailPayload { get; init; }
+    public bool FailCountCheck { get; init; }
+    public bool FailCountReadback { get; init; }
+    public ushort? CountReadback { get; init; }
     public bool BusyAfterPayload { get; init; }
     public bool LoseOnResponse { get; init; }
     public bool LoseOffResponse { get; init; }
@@ -148,6 +160,16 @@ sealed class FakePlc : IMasterPlc, IMasterPlcSession
         cancellationToken.ThrowIfCancellationRequested();
         Events.Add("Read");
         return Task.FromResult(new MasterPlcState(Request, Complete, Complete ? FinalStatus : (ushort)0));
+    }
+
+    public Task<ushort> ReadCountAsync(CancellationToken cancellationToken)
+    {
+        Events.Add("ReadCount");
+        bool beforeWrite = Values is null;
+        if (beforeWrite ? FailCountCheck : FailCountReadback)
+            return Task.FromException<ushort>(new TransferProtocolException("count node read failed"));
+
+        return Task.FromResult(beforeWrite ? Count : CountReadback ?? Count);
     }
 
     public Task WritePayloadAsync(string[] values, ushort count, CancellationToken cancellationToken)

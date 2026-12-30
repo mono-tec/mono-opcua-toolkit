@@ -6,6 +6,7 @@
 @using MonoMaint.Plugin.MasterImport
 @rendermode Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer
 @inject CsvMasterReader Reader
+@inject MasterPreviewOptions Preview
 @inject MasterTransfer Transfer
 @inject IHostApplicationLifetime Lifetime
 
@@ -48,21 +49,16 @@
     @if (import is { Rows.Count: > 0 } preview)
     {
         <section class="card" aria-labelledby="preview">
-            <h2 id="preview">取り込みデータ（@preview.Rows.Count.ToString("N0") 件）</h2>
+            <h2 id="preview">先頭 @Math.Min(preview.Rows.Count, Preview.RowLimit) 件（全 @preview.Rows.Count.ToString("N0") 件）</h2>
             <table class="data">
                 <thead><tr><th scope="col">No</th><th scope="col">Value</th></tr></thead>
                 <tbody>
-                    @foreach (var row in preview.Rows.Skip(page * PageSize).Take(PageSize))
+                    @foreach (var row in preview.Rows.Take(Preview.RowLimit))
                     {
                         <tr><td>@row.No</td><td>@row.Value</td></tr>
                     }
                 </tbody>
             </table>
-            <div class="pagination">
-                <button @onclick="PreviousPage" disabled="@(page == 0)">前へ</button>
-                <span aria-live="polite">@(page + 1) / @PageCount ページ</span>
-                <button @onclick="NextPage" disabled="@(page + 1 >= PageCount)">次へ</button>
-            </div>
         </section>
     }
     <section class="card" aria-labelledby="transfer">
@@ -88,16 +84,13 @@
 </div>
 
 @code {
-    private const int PageSize = 25;
     private IBrowserFile? file;
     private CsvImportResult? import;
     private MasterTransferResult? result;
     private bool importing;
     private bool transferring;
-    private int page;
     private string progress = "";
     private bool Busy => importing || transferring;
-    private int PageCount => ((import?.Rows.Count ?? 0) + PageSize - 1) / PageSize;
 
     private void ChooseFile(InputFileChangeEventArgs args)
     {
@@ -105,14 +98,12 @@
         file = args.File;
         import = null;
         result = null;
-        page = 0;
     }
 
     private async Task ImportAsync()
     {
         if (Busy || file is null) return;
         importing = true;
-        page = 0;
         result = null;
         try
         {
@@ -157,7 +148,4 @@
             transferring = false;
         }
     }
-
-    private void PreviousPage() => page = Math.Max(0, page - 1);
-    private void NextPage() => page = Math.Min(PageCount - 1, page + 1);
 }

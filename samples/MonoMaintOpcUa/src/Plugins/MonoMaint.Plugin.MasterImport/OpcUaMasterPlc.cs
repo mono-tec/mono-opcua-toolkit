@@ -13,6 +13,7 @@ public interface IMasterPlcSession : IAsyncDisposable
 {
     Task VerifyLayoutAsync(CancellationToken cancellationToken);
     Task<MasterPlcState> ReadStateAsync(CancellationToken cancellationToken);
+    Task<ushort> ReadCountAsync(CancellationToken cancellationToken);
     Task WritePayloadAsync(string[] values, ushort count, CancellationToken cancellationToken);
     Task SetRequestAsync(bool value, CancellationToken cancellationToken);
     Task CloseAsync(CancellationToken cancellationToken);
@@ -50,6 +51,16 @@ internal sealed class OpcUaMasterPlc(OpcUaClient client, MasterTransferOptions n
             return new(request, complete, status);
         }
 
+        public async Task<ushort> ReadCountAsync(CancellationToken cancellationToken)
+        {
+            OpcUaReadResult result = await session.ReadAsync(nodes.CountNodeId, cancellationToken);
+            RequireGood(result.Status, $"件数ノード {nodes.CountNodeId} の読み取り");
+            if (result.Value is not ushort count)
+                throw new TransferProtocolException($"件数ノード {nodes.CountNodeId} は OPC UA UInt16 で公開してください。");
+
+            return count;
+        }
+
         public async Task WritePayloadAsync(string[] values, ushort count, CancellationToken cancellationToken)
         {
             var results = await session.WriteAsync(
@@ -58,7 +69,7 @@ internal sealed class OpcUaMasterPlc(OpcUaClient client, MasterTransferOptions n
             {
                 string valueStatus = results.Count > 0 ? results[0].ToString() : "結果なし";
                 string countStatus = results.Count > 1 ? results[1].ToString() : "結果なし";
-                throw new TransferProtocolException($"データ書き込み失敗。配列: {valueStatus}、件数: {countStatus}。");
+                throw new TransferProtocolException($"データ書き込み失敗。配列: {valueStatus}、件数: {countStatus}（{nodes.CountNodeId}）。");
             }
         }
 
