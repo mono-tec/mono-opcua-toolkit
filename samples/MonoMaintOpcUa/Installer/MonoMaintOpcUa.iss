@@ -517,18 +517,41 @@ begin
       IntToStr(ExitCode) + '). See the Setup log for details.');
 end;
 
-procedure SecureDirectory(Path: string);
+function SetupUserSid: string;
+var
+  ExitCode, Index: Integer;
+  Output: TExecOutput;
+begin
+  if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "[Console]::WriteLine([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"',
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
+    RaiseException('Could not start the installer-account lookup.');
+  if (ExitCode <> 0) or Output.Error or (GetArrayLength(Output.StdOut) <> 1) then
+    RaiseException('Could not read the installer account SID.');
+  Result := Trim(Output.StdOut[0]);
+  if (Copy(Result, 1, 4) <> 'S-1-') or (Length(Result) <= 4) then
+    RaiseException('The installer account SID is invalid.');
+  for Index := 5 to Length(Result) do
+    if (Result[Index] <> '-') and ((Result[Index] < '0') or (Result[Index] > '9')) then
+      RaiseException('The installer account SID is invalid.');
+end;
+
+procedure SecureDirectory(Path, LocalServiceRights, UserSid, UserRights: string);
 begin
   CheckPath(Path);
   if not ForceDirectories(Path) then
     RaiseException('Could not create ' + Path);
-  RunAcl(Path, '/grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"');
-  RunAcl(Path, '/remove:g "*S-1-5-19"');
+  RunAcl(Path, '/grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:' +
+    LocalServiceRights + '"');
+  if UserSid <> 'S-1-5-18' then
+    RunAcl(Path, '/grant "*' + UserSid + ':' + UserRights + '"');
   RunAcl(Path, '/inheritancelevel:r');
   RunAcl(Path, '');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
+var
+  UserSid: string;
 begin
   Result := '';
   try
@@ -556,7 +579,7 @@ begin
     end;
     CheckPath(ExpandConstant('{commonappdata}\mono-tec'));
     if CompareText(ExpandConstant('{app}'), ExpandConstant('{#InstallDir}')) <> 0 then
-      RaiseException('The LocalSystem service must be installed in the default Program Files directory.');
+      RaiseException('The service must be installed in the default Program Files directory.');
     CheckPath(ExpandConstant('{app}'));
     CheckPath(DataRoot);
     CheckPath(DataRoot + '\config');
@@ -566,16 +589,17 @@ begin
     CheckPath(DataRoot + '\config\web-port.json');
     CheckPath(DataRoot + '\config\installer-firewall.flag');
     CheckPath(DataRoot + '\logs\service.ready');
+    UserSid := SetupUserSid;
     StopService;
-    SecureDirectory(DataRoot);
+    SecureDirectory(DataRoot, 'RX', UserSid, 'RX');
     try
       RunAcl(ExtractFileDir(DataRoot), '');
     except
       Log('Could not inspect the shared parent ACL: ' + GetExceptionMessage);
     end;
-    SecureDirectory(DataRoot + '\config');
-    SecureDirectory(DataRoot + '\logs');
-    SecureDirectory(DataRoot + '\pki');
+    SecureDirectory(DataRoot + '\config', '(OI)(CI)RX', UserSid, '(CI)RX');
+    SecureDirectory(DataRoot + '\logs', '(OI)(CI)M', UserSid, '(OI)(CI)RX');
+    SecureDirectory(DataRoot + '\pki', '(OI)(CI)M', UserSid, '(CI)RX');
   except
     Result := GetExceptionMessage;
   end;
@@ -710,14 +734,12 @@ begin
   PortPath := DataRoot + '\config\web-port.json';
   if not FileExists(ExpandConstant('{app}\MonoMaintOpcUa.exe')) or not FileExists(SettingsPath) then
     RaiseException('The installed application executable or settings file is missing.');
-  RunAcl(ExpandConstant('{app}'), '/remove:g "*S-1-5-19"');
-  RunAcl(SettingsPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"');
-  RunAcl(SettingsPath, '/remove:g "*S-1-5-19"');
+  RunAcl(ExpandConstant('{app}'), '/grant:r "*S-1-5-19:(OI)(CI)RX"');
+  RunAcl(SettingsPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
   RunAcl(SettingsPath, '');
   if CheckedPathExists(PortPath) then
   begin
-    RunAcl(PortPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"');
-    RunAcl(PortPath, '/remove:g "*S-1-5-19"');
+    RunAcl(PortPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
     RunAcl(PortPath, '');
   end;
 end;
@@ -728,7 +750,7 @@ var
 begin
   Log('Expected ImagePath: ' + ServiceImagePath);
   Log('Startup log directory: ' + DataRoot + '\logs');
-  Log('Service account: LocalSystem (S-1-5-18)');
+  Log('Service account: NT AUTHORITY\LocalService (S-1-5-19)');
   try
     ExitCode := RunTool('sc.exe', 'qc {#Svc}');
     Log('sc.exe qc exit code: ' + IntToStr(ExitCode));
@@ -762,7 +784,7 @@ begin
     Command := 'create';
   ImagePath := ServiceImagePath;
   RequireTool('sc.exe', Command + ' {#Svc} binPath= ' + ScBinaryPathArgument(ImagePath) +
-    ' start= delayed-auto obj= LocalSystem DisplayName= "{#Product}"',
+    ' start= delayed-auto obj= "NT AUTHORITY\LocalService" DisplayName= "{#Product}"',
     'Configuring the Windows service');
   if not RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\{#Svc}', 'ImagePath', RegisteredPath) then
     RaiseException('Could not read the registered service ImagePath.');

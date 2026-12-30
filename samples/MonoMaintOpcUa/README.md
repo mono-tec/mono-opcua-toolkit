@@ -127,7 +127,7 @@ Web 待受アドレスはブラウザが接続するこの PC のアドレスで
 
 未認証 HTTP では利用者の認証も Web 通信の暗号化も行われません。画面で取り込んだ CSV は平文で通信し、画面にアクセスできる端末からは PLC への転送を操作できます。信頼できるネットワーク内で使い、インターネットには公開しないでください。接続元の制限や HTTPS が必要な場合は、[LAN 内へ公開する場合](#lan-内へ公開する場合)の設定を確認してください。
 
-サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalSystem で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
+サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
 
 上書きインストールでは、既存サービスの停止を待って本体を更新し、設定ファイル・ログ・証明書を保持して再起動します。既存の設定がある場合は、Web 待受アドレス・現在の Web ポート・OPC UA 接続先・ログ保持日数を表示します。`web-port.json` がある場合は、そのポートを優先して表示します。ポート以外は参照専用で、表示されたポートのまま進むと設定ファイルはそのままです。別の番号を入力した場合だけ `web-port.json` に反映します。設定を読み込めない場合は理由を表示し、既存ファイルを保持します。Installer が管理するファイアウォールルールがある場合は、同じポートに更新します。それ以外の設定は `appsettings.json` と既存のルールを引き続き使用します。アンインストールはサービスを停止して登録とアプリを削除し、Installer が登録したファイアウォールルールを解除します。ProgramData の設定・ログ・証明書は再導入に備えて保持します。
 
@@ -139,7 +139,7 @@ Web 待受アドレスはブラウザが接続するこの PC のアドレスで
 | Serilog | C:\ProgramData\mono-tec\MonoMaintOpcUa\logs\monomaint-YYYYMMDD.log |
 | OPC UA 証明書 | C:\ProgramData\mono-tec\MonoMaintOpcUa\pki |
 
-Installer は SYSTEM と Administrators に設定・ログ・PKI へのアクセス権を設定します。LocalSystem で実行するため、アプリ本体の配置先は既定の Program Files 配下に固定します。ログは日単位でローテーションし、既定で30日間保持します。サービスモードは固定の ProgramData を使い、Visual Studio の開発実行は開発用のパスを使います。[ASP.NET Core の Windows サービス ホスティング](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
+Installer は SYSTEM と Administrators の管理権限を確保し、LocalService にアプリの実行とデータへのアクセスに必要な権限を設定します。アプリ本体の配置先は既定の Program Files 配下です。ログは日単位でローテーションし、既定で30日間保持します。サービスモードは固定の ProgramData を使い、Visual Studio の開発実行は開発用のパスを使います。[ASP.NET Core の Windows サービス ホスティング](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/windows-service?view=aspnetcore-10.0)
 
 ### サービスと Web ポート
 
@@ -158,6 +158,8 @@ Restart-Service MonoMaintOpcUa
 
 エラー 1053 は、サービスが Windows の開始要求に応答できなかったことを示します。エラー番号だけでは、実行パス、権限、設定、ポートのどこで失敗したかは特定できません。Setup が失敗した場合は、設定や証明書を保ったままログを確認し、原因を修正してから同じ Installer を再実行してください。サービス開始後のセットアップに失敗した場合の終了コードは `20` です。
 
+Windows ではサービス判定の前に 100ms 待機する暫定対策を入れています。Windows 上の Visual Studio からの起動にもこの待機が入ります。根本原因と暫定対策の削除条件は継続調査中です。[Issue #17](https://github.com/mono-tec/mono-lib-opcua-client/issues/17)
+
 Application ログのソース `MonoMaintOpcUa` で、イベント ID 1000 はセッション 0 でのコンソール起動判定、1001 はサービス判定中の例外、1002 はサービスモードでの初期化開始、1003 はサービスホストまたはサービス制御処理の例外を示します。`Service control manager connected. Starting the web host.` が記録されていれば、サービス制御マネージャーとの接続後に Web ホストの初期化まで進んでいます。
 
 1. 管理者 PowerShell でサービスが停止していることを確認し、発行済み EXE を単体で実行します。以下は既定のインストール先の例です。画面を確認後、Ctrl+C で終了してからサービスを開始します。
@@ -169,10 +171,10 @@ Application ログのソース `MonoMaintOpcUa` で、イベント ID 1000 は�
    try { & $app --data-dir $data } finally { Pop-Location }
    ~~~
 
-2. `sc.exe qc MonoMaintOpcUa` とレジストリの `ImagePath` を照合します。登録内容は、引用符で囲んだ実行ファイルの絶対パスだけです。LocalSystem で起動したアプリは、既定の `%ProgramData%\mono-tec\MonoMaintOpcUa` から設定を読み込みます。通常のサービス起動に `--data-dir` は不要です。実行アカウントは `LocalSystem` です。Installer が途中まで処理した場合は既存サービスを利用してください。サービスが未登録で、EXE・設定・アクセス権を準備済みの検証端末で登録だけを試す場合は、管理者のコマンドプロンプトから実行できます。
+2. `sc.exe qc MonoMaintOpcUa` とレジストリの `ImagePath` を照合します。登録内容は、引用符で囲んだ実行ファイルの絶対パスだけです。LocalService で起動したアプリは、既定の `%ProgramData%\mono-tec\MonoMaintOpcUa` から設定を読み込みます。通常のサービス起動に `--data-dir` は不要です。実行アカウントは `NT AUTHORITY\LocalService` です。Installer が途中まで処理した場合は既存サービスを利用してください。サービスが未登録で、EXE・設定・アクセス権を準備済みの検証端末で登録だけを試す場合は、管理者のコマンドプロンプトから実行できます。
 
    ~~~bat
-   sc.exe create MonoMaintOpcUa binPath= "\"C:\Program Files\mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe\"" start= delayed-auto obj= LocalSystem
+   sc.exe create MonoMaintOpcUa binPath= "\"C:\Program Files\mono-tec\MonoMaintOpcUa\MonoMaintOpcUa.exe\"" start= delayed-auto obj= "NT AUTHORITY\LocalService"
    sc.exe qc MonoMaintOpcUa
    ~~~
 
@@ -181,13 +183,13 @@ Application ログのソース `MonoMaintOpcUa` で、イベント ID 1000 は�
        Select-Object ImagePath, ObjectName
    ~~~
 
-3. `sc.exe start MonoMaintOpcUa`、続いて `sc.exe queryex MonoMaintOpcUa` を実行します。Setup のログには登録結果、`sc.exe qc` と `queryex` の結果、データフォルダと設定ファイルの ACL が記録されます。LocalSystem はアプリ本体と設定を読み取り、`logs` と `pki` に書き込みます。
-4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。Windows のサービス制御を先に受け付けてから Web ホストを初期化します。Setup はサービスの状態と Web の起動完了を別々に確認します。Application ログのソース `MonoMaintOpcUa` と、ProgramData の `logs\monomaint-YYYYMMDD.log` で起動段階を確認できます。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、SYSTEM のアクセス権を Setup・Windows のログと突き合わせます。
+3. `sc.exe start MonoMaintOpcUa`、続いて `sc.exe queryex MonoMaintOpcUa` を実行します。Setup のログには登録結果、`sc.exe qc` と `queryex` の結果、データフォルダと設定ファイルの ACL が記録されます。LocalService はアプリ本体と設定を読み取り、`logs` と `pki` に書き込みます。
+4. イベント ビューアーの「Windows ログ → システム」で `Service Control Manager`、必要に応じて「アプリケーション」で `.NET Runtime` を確認します。Windows のサービス制御を先に受け付けてから Web ホストを初期化します。Setup はサービスの状態と Web の起動完了を別々に確認します。Application ログのソース `MonoMaintOpcUa` と、ProgramData の `logs\monomaint-YYYYMMDD.log` で起動段階を確認できます。ファイルが作られない場合は、`ImagePath`、実行ファイルの存在、LocalService のアクセス権を Setup・Windows のログと突き合わせます。
 5. サービスが実行中になったら設定した URL で Web 画面を確認します。修正後の Installer で、設定を保持した再インストールとサービスの再起動を確認します。
 
-### LocalSystem の保存先とアクセス権
+### LocalService の保存先とアクセス権
 
-管理者として起動した PowerShell で確認してください。通常権限の PowerShell から ProgramData のアプリ専用フォルダを参照できない場合があります。通常権限でのアクセス拒否だけでは、SYSTEM のアクセス可否は判断できません。
+インストールを実行したアカウントは、通常のエクスプローラーからアプリ専用フォルダの一覧とログを確認できます。別アカウントの管理者資格情報で Setup を実行した場合は、その管理者アカウントに権限が付きます。設定ファイルと証明書の内容は管理者権限で開いてください。ACL を確認する場合は、管理者 PowerShell で次を実行します。
 
 ~~~powershell
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -202,10 +204,12 @@ foreach ($path in @($root, "$root\config", "$root\logs", "$root\pki")) {
 
 Installer はアプリ専用フォルダの ACL を再インストールでも再適用します。まず以下の権限を明示的に付与し、その後で親から継承した権限を除きます。共有の `%ProgramData%\mono-tec` は状態のみ確認し、ACL は変更しません。
 
-| 対象 | Administrators／SYSTEM |
-|---|---|
-| `MonoMaintOpcUa` データルート | フルコントロール |
-| `config`、`logs`、`pki` | フルコントロール |
+| 対象 | Administrators／SYSTEM | LocalService | インストールを実行したアカウント |
+|---|---|---|---|
+| `MonoMaintOpcUa` データルート | フルコントロール | 読み取り・実行 | フォルダの一覧・移動 |
+| `config` | フルコントロール | 読み取り・実行 | フォルダの一覧・移動 |
+| `logs` | フルコントロール | 変更 | フォルダの一覧・ログの読み取り |
+| `pki` | フルコントロール | 変更 | フォルダの一覧・移動 |
 
 `config`、`logs`、`pki` の権限は、通常の継承が有効な子フォルダ・ファイルにも適用されます。個別に継承を無効化したファイルや明示的な拒否がある場合は、その項目の ACL を確認してください。データや秘密鍵の ACL を一括で初期化する処理は行いません。管理者の PowerShell でもアクセスが拒否される場合は、対象フォルダの所有者と明示的な拒否を確認し、管理者がアクセスを復旧してから Setup を再実行してください。共有親フォルダ全体の ACL 緩和は不要です。[icacls の権限・継承の仕様](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls)
 
@@ -235,7 +239,7 @@ $rule | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -LocalPort 8080
 $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -LocalAddress 192.168.1.20
 ~~~
 
-HTTPS に切り替える場合は `AllowInsecureLan` を `false` にし、`PublicHost` を証明書の名前に、`CertificatePath` を PFX ファイルに設定します。必要なら `CertificatePassword` をローカル設定に指定し、SYSTEM に証明書ファイルの読み取りを許可します。従来どおり `AllowedWindowsGroup` を設定した場合は、指定グループで Windows 認証を使用します。Web の待受設定と OPC UA の暗号化・認証は独立しています。
+HTTPS に切り替える場合は `AllowInsecureLan` を `false` にし、`PublicHost` を証明書の名前に、`CertificatePath` を PFX ファイルに設定します。必要なら `CertificatePassword` をローカル設定に指定し、LocalService に証明書ファイルの読み取りを許可します。従来どおり `AllowedWindowsGroup` を設定した場合は、指定グループで Windows 認証を使用します。Web の待受設定と OPC UA の暗号化・認証は独立しています。
 
 ## ログの設定
 
