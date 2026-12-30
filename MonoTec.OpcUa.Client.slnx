@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/samples/">
     <Project Path="samples/BasicConnection/BasicConnection.csproj" />
+    <Project Path="samples/BrowseVariables/BrowseVariables.csproj" />
     <Project Path="samples/ReadWriteVariables/ReadWriteVariables.csproj" />
   </Folder>
   <Folder Name="/src/">
@@ -8,6 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ConnectionOptionsChecks/ConnectionOptionsChecks.csproj" />
+    <Project Path="tests/BrowseVariablesChecks/BrowseVariablesChecks.csproj" />
     <Project Path="tests/ReadWriteVariablesChecks/ReadWriteVariablesChecks.csproj" />
   </Folder>
 </Solution>
