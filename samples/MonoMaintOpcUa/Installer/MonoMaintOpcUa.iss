@@ -3,6 +3,7 @@
 #endif
 #define Product "mono-tec MonoMaint OPC UA"
 #define Svc "MonoMaintOpcUa"
+#define InstallDir "{autopf}\mono-tec\MonoMaintOpcUa"
 #define FirewallName "mono-tec.MonoMaintOpcUa.Web"
 
 [Setup]
@@ -10,11 +11,12 @@ AppId=mono-tec.MonoMaintOpcUa
 AppName={#Product}
 AppVersion=0.2.0
 AppPublisher=mono-tec
-DefaultDirName={autopf}\mono-tec\MonoMaintOpcUa
+DefaultDirName={#InstallDir}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
-UsePreviousAppDir=yes
+UsePreviousAppDir=no
+DisableDirPage=yes
 DisableProgramGroupPage=yes
 SetupLogging=yes
 OutputDir=..\artifacts\installer
@@ -515,13 +517,13 @@ begin
       IntToStr(ExitCode) + '). See the Setup log for details.');
 end;
 
-procedure SecureDirectory(Path, LocalServiceRights: string);
+procedure SecureDirectory(Path: string);
 begin
   CheckPath(Path);
   if not ForceDirectories(Path) then
     RaiseException('Could not create ' + Path);
-  RunAcl(Path, '/grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-19:' +
-    LocalServiceRights + '"');
+  RunAcl(Path, '/grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"');
+  RunAcl(Path, '/remove:g "*S-1-5-19"');
   RunAcl(Path, '/inheritancelevel:r');
   RunAcl(Path, '');
 end;
@@ -553,6 +555,8 @@ begin
         Exit;
     end;
     CheckPath(ExpandConstant('{commonappdata}\mono-tec'));
+    if CompareText(ExpandConstant('{app}'), ExpandConstant('{#InstallDir}')) <> 0 then
+      RaiseException('The LocalSystem service must be installed in the default Program Files directory.');
     CheckPath(ExpandConstant('{app}'));
     CheckPath(DataRoot);
     CheckPath(DataRoot + '\config');
@@ -563,15 +567,15 @@ begin
     CheckPath(DataRoot + '\config\installer-firewall.flag');
     CheckPath(DataRoot + '\logs\service.ready');
     StopService;
-    SecureDirectory(DataRoot, 'RX');
+    SecureDirectory(DataRoot);
     try
       RunAcl(ExtractFileDir(DataRoot), '');
     except
       Log('Could not inspect the shared parent ACL: ' + GetExceptionMessage);
     end;
-    SecureDirectory(DataRoot + '\config', '(OI)(CI)RX');
-    SecureDirectory(DataRoot + '\logs', '(OI)(CI)M');
-    SecureDirectory(DataRoot + '\pki', '(OI)(CI)M');
+    SecureDirectory(DataRoot + '\config');
+    SecureDirectory(DataRoot + '\logs');
+    SecureDirectory(DataRoot + '\pki');
   except
     Result := GetExceptionMessage;
   end;
@@ -706,12 +710,14 @@ begin
   PortPath := DataRoot + '\config\web-port.json';
   if not FileExists(ExpandConstant('{app}\MonoMaintOpcUa.exe')) or not FileExists(SettingsPath) then
     RaiseException('The installed application executable or settings file is missing.');
-  RunAcl(ExpandConstant('{app}'), '/grant:r "*S-1-5-19:(OI)(CI)RX"');
-  RunAcl(SettingsPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
+  RunAcl(ExpandConstant('{app}'), '/remove:g "*S-1-5-19"');
+  RunAcl(SettingsPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"');
+  RunAcl(SettingsPath, '/remove:g "*S-1-5-19"');
   RunAcl(SettingsPath, '');
   if CheckedPathExists(PortPath) then
   begin
-    RunAcl(PortPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F" "*S-1-5-19:R"');
+    RunAcl(PortPath, '/grant:r "*S-1-5-18:F" "*S-1-5-32-544:F"');
+    RunAcl(PortPath, '/remove:g "*S-1-5-19"');
     RunAcl(PortPath, '');
   end;
 end;
@@ -722,7 +728,7 @@ var
 begin
   Log('Expected ImagePath: ' + ServiceImagePath);
   Log('Startup log directory: ' + DataRoot + '\logs');
-  Log('Service account: NT AUTHORITY\LocalService (S-1-5-19)');
+  Log('Service account: LocalSystem (S-1-5-18)');
   try
     ExitCode := RunTool('sc.exe', 'qc {#Svc}');
     Log('sc.exe qc exit code: ' + IntToStr(ExitCode));
@@ -756,7 +762,7 @@ begin
     Command := 'create';
   ImagePath := ServiceImagePath;
   RequireTool('sc.exe', Command + ' {#Svc} binPath= ' + ScBinaryPathArgument(ImagePath) +
-    ' start= delayed-auto obj= "NT AUTHORITY\LocalService" DisplayName= "{#Product}"',
+    ' start= delayed-auto obj= LocalSystem DisplayName= "{#Product}"',
     'Configuring the Windows service');
   if not RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Services\{#Svc}', 'ImagePath', RegisteredPath) then
     RaiseException('Could not read the registered service ImagePath.');
