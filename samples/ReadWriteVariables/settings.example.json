@@ -5,11 +5,11 @@
     "TimeoutSeconds": 30
   },
   "Nodes": {
-    "auPcDateTime": "nsu=urn:example:kvx;s=auPcDateTime",
-    "uPcStatus": "nsu=urn:example:kvx;s=uPcStatus",
-    "uPcStatusEnable": "nsu=urn:example:kvx;s=uPcStatusEnable",
-    "uPcStatusError": "nsu=urn:example:kvx;s=uPcStatusError",
-    "bPcHeartbeat": "nsu=urn:example:kvx;s=bPcHeartbeat"
+    "auPcDateTime": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=auPcDateTime",
+    "uPcStatus": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatus",
+    "uPcStatusEnable": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusEnable",
+    "uPcStatusError": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusError",
+    "bPcHeartbeat": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=bPcHeartbeat"
   },
   "EnableWrites": false,
   "UseBatchWrite": true,

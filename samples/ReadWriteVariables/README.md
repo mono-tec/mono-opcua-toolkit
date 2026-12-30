@@ -4,7 +4,7 @@ KV-X500 の検証用 OPC UA ノードを使い、単一・一括 Read、型付�
 
 ## 設定と起動
 
-1. このフォルダーの `settings.example.json` を `settings.json` にコピーします。`Nodes` の5件を、管理者が確認した名前空間 URI 付き NodeId に差し替えます。例の URI と識別子は架空です。
+1. このフォルダーの `settings.example.json` を `settings.json` にコピーします。`Nodes` の5件は KV-X500 シミュレータで確認済みです。別の環境を使う場合は `BrowseVariables` で確認した NodeId に差し替えます。
 2. Visual Studio で `ReadWriteVariables` をスタートアッププロジェクトに設定し、起動引数を空欄にして F5 で実行します。ビルドで `settings.json` が出力先にコピーされます。この設定は Git と発行物の対象外です。
 3. CLI で設定ファイルを指定する場合は、リポジトリのルートから次を実行します。
 
