@@ -12,6 +12,9 @@ public sealed class OpcUaWriteRequest
     public OpcUaWriteRequest(string nodeId, ReadOnlySpan<ushort> value)
         : this(nodeId, new Variant((ArrayOf<ushort>)value.ToArray())) { }
 
+    public OpcUaWriteRequest(string nodeId, ReadOnlySpan<string> value)
+        : this(nodeId, new Variant((ArrayOf<string>)value.ToArray())) { }
+
     private OpcUaWriteRequest(string nodeId, Variant value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);

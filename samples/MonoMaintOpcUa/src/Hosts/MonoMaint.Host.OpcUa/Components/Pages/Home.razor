@@ -1,0 +1,14 @@
+@page "/"
+@inject PluginRegistry Registry
+
+<PageTitle>MonoMaint OPC UA</PageTitle>
+<h1>OPC UA 保守管理</h1>
+<div class="cards">
+    @foreach (var plugin in Registry.Plugins)
+    {
+        <a class="card card-link" href="@plugin.Manifest.Route">
+            <h2>@plugin.Manifest.Name</h2>
+            <p>@plugin.Manifest.Description</p>
+        </a>
+    }
+</div>

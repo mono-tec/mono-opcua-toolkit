@@ -5,10 +5,17 @@
     <Project Path="samples/ReadWriteVariables/ReadWriteVariables.csproj" />
     <Project Path="samples/PcStatusMonitor/PcStatusMonitor.csproj" />
   </Folder>
+  <Folder Name="/samples/MonoMaintOpcUa/">
+    <Project Path="samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa/MonoMaint.Host.OpcUa.csproj" />
+    <Project Path="samples/MonoMaintOpcUa/src/Platform/MonoMaint.Abstractions/MonoMaint.Abstractions.csproj" />
+    <Project Path="samples/MonoMaintOpcUa/src/Platform/MonoMaint.Core/MonoMaint.Core.csproj" />
+    <Project Path="samples/MonoMaintOpcUa/src/Plugins/MonoMaint.Plugin.MasterImport/MonoMaint.Plugin.MasterImport.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/MonoTec.OpcUa.Client/MonoTec.OpcUa.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MasterImportChecks/MasterImportChecks.csproj" />
     <Project Path="tests/ConnectionOptionsChecks/ConnectionOptionsChecks.csproj" />
     <Project Path="tests/BrowseVariablesChecks/BrowseVariablesChecks.csproj" />
     <Project Path="tests/ReadWriteVariablesChecks/ReadWriteVariablesChecks.csproj" />

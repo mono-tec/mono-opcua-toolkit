@@ -4,6 +4,17 @@ using Opc.Ua;
 using MonoTec.OpcUa.Client;
 using PcStatusMonitor;
 
+string[] masterValues = Enumerable.Repeat("ABCDE", 1000).ToArray();
+masterValues[999] = string.Empty;
+var masterWrite = new OpcUaWriteRequest("i=1003", masterValues.AsSpan());
+masterValues[0] = "XXXXX";
+Check(masterWrite.Value.TypeInfo.BuiltInType == BuiltInType.String &&
+    masterWrite.Value.TypeInfo.ValueRank == 1 &&
+    masterWrite.Value.GetStringArray().Count == 1000 &&
+    masterWrite.Value.GetStringArray()[0] == "ABCDE" &&
+    masterWrite.Value.GetStringArray()[999] == string.Empty,
+    "String[1000] write uses a one-dimensional owned snapshot");
+
 using JsonDocument json = JsonDocument.Parse("{}");
 MonitorItem Item(int bit, bool enabled = true, string type = "test") => new(type, bit, enabled, json.RootElement);
 IPcStatusProbe[] probes = [new FakeProbe()];

@@ -1,0 +1,43 @@
+:root {
+    color: #142438; background: #f3f6fa;
+    font: 16px/1.55 "Segoe UI", "Yu Gothic UI", sans-serif;
+    --muted: #4b6179; --line: #d8e1ec; --blue: #1653a4;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.shell { min-height: 100vh; display: grid; grid-template-columns: 235px minmax(0, 1fr); }
+.sidebar { background: #10273f; padding: 28px 18px; color: #eef5fd; }
+.brand { color: #fff; text-decoration: none; font-weight: 700; display: block; margin: 0 12px 32px; }
+.brand span { color: #acd1f7; }
+.sidebar nav { display: grid; gap: 6px; }
+.sidebar nav a { color: #e7eef8; text-decoration: none; border-radius: 6px; padding: 10px 12px; }
+.sidebar nav a.active, .sidebar nav a:hover { background: #234568; color: white; }
+.content { width: min(100%, 1180px); padding: 34px clamp(18px, 4vw, 46px); }
+h1 { margin: 0 0 8px; font-size: clamp(1.6rem, 3vw, 2.2rem); }
+h2 { font-size: 1.1rem; margin: 0 0 12px; }
+p { margin: 0 0 14px; color: var(--muted); }
+.card { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 20px; }
+.cards { display: grid; gap: 14px; }
+.card-link { display: block; text-decoration: none; color: inherit; }
+.card-link:hover { border-color: var(--blue); }
+.actions, .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+button { padding: 8px 14px; border-radius: 5px; border: 1px solid var(--line); background: white; color: inherit; font: inherit; cursor: pointer; }
+button.primary { background: var(--blue); border-color: var(--blue); color: white; }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 3px solid #438be1; outline-offset: 2px; }
+label { font-weight: 600; }
+input[type=file] { font: inherit; max-width: 100%; }
+.notice { padding: 11px 13px; border-radius: 5px; background: #eef5ff; color: #16436f; margin: 10px 0; }
+.notice.error { color: #842528; background: #fff0f0; }
+.notice.success { color: #155548; background: #edf9f4; }
+.notice ul { margin: 4px 0; padding-left: 22px; }
+.data { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.data th, .data td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.data thead { background: #f1f5fa; }
+.data td:first-child { width: 7rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 650px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { padding: 12px; }
+    .brand { margin: 0 12px 8px; }
+    .sidebar nav { display: flex; flex-wrap: wrap; }
+}

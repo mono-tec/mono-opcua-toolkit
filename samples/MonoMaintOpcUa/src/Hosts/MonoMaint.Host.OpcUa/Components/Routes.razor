@@ -1,0 +1,8 @@
+@inject PluginRegistry Registry
+
+<Router AppAssembly="@typeof(App).Assembly" AdditionalAssemblies="@Registry.Plugins.Select(plugin => plugin.GetType().Assembly).Distinct()">
+    <Found Context="route">
+        <RouteView RouteData="@route" DefaultLayout="@typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="@route" Selector="h1" />
+    </Found>
+</Router>

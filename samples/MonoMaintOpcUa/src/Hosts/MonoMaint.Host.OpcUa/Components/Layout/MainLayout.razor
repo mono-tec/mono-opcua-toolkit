@@ -1,0 +1,16 @@
+@inherits LayoutComponentBase
+@inject PluginRegistry Registry
+
+<div class="shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">MonoMaint <span>OPC UA</span></a>
+        <nav aria-label="メインメニュー">
+            <NavLink href="" Match="NavLinkMatch.All">概要</NavLink>
+            @foreach (var plugin in Registry.Plugins)
+            {
+                <NavLink href="@plugin.Manifest.Route">@plugin.Manifest.Name</NavLink>
+            }
+        </nav>
+    </aside>
+    <main class="content">@Body</main>
+</div>

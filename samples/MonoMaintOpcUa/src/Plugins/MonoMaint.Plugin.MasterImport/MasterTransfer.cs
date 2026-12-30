@@ -1,0 +1,108 @@
+using Microsoft.Extensions.Logging;
+using MonoTec.OpcUa.Client;
+
+namespace MonoMaint.Plugin.MasterImport;
+
+public sealed record MasterTransferResult(bool Succeeded, string Message, bool RequiresPlcCheck = false);
+
+public sealed class MasterTransfer(IMasterPlc plc, MasterTransferOptions options, ILogger<MasterTransfer> logger)
+{
+    private readonly SemaphoreSlim transferGate = new(1, 1);
+
+    public async Task<MasterTransferResult> RunAsync(CsvImportResult import,
+        Action<string> reportProgress, CancellationToken stoppingToken)
+    {
+        if (!import.IsValid)
+            return new(false, "CSV の入力チェックに合格したデータを取り込んでください。");
+        if (!transferGate.Wait(0))
+            return new(false, "別の転送が実行中です。");
+
+        bool requestMayBeSet = false;
+        string stage = "接続";
+        try
+        {
+            MasterRow[] rows = import.Rows.ToArray();
+            if (rows.Length is < 1 or > CsvMasterReader.Capacity ||
+                rows.Where((row, index) => row.No != index + 1).Any() ||
+                rows.Any(row => string.IsNullOrEmpty(row.Value) || row.Value.Length > 5 || !row.Value.All(char.IsAsciiLetterOrDigit)))
+                return new(false, "転送対象のデータが不正です。");
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+            CancellationToken ct = deadline.Token;
+            reportProgress("PLC に接続しています。");
+            await using IMasterPlcSession session = await plc.ConnectAsync(ct);
+            stage = "事前確認";
+            reportProgress("PLC の待機状態と配列定義を確認しています。");
+            MasterPlcState initial = await session.ReadStateAsync(ct);
+            if (initial.Request || initial.Complete)
+                return new(false, "更新要求または更新完了が ON です。PLC の状態を確認してください。", true);
+            await session.VerifyLayoutAsync(ct);
+
+            stage = "配列・件数の書き込み";
+            reportProgress("配列と件数を書き込んでいます。");
+            string[] payload = new string[CsvMasterReader.Capacity];
+            Array.Fill(payload, string.Empty);
+            for (int index = 0; index < rows.Length; index++)
+                payload[index] = rows[index].Value;
+            await session.WritePayloadAsync(payload, (ushort)rows.Length, ct);
+
+            stage = "更新要求";
+            MasterPlcState beforeRequest = await session.ReadStateAsync(ct);
+            if (beforeRequest.Request || beforeRequest.Complete)
+                return new(false, "転送中に PLC の待機状態が変化したため、更新要求を中止しました。", true);
+
+            requestMayBeSet = true;
+            await session.SetRequestAsync(true, ct);
+            stage = "PLC 処理待ち";
+            reportProgress("PLC の更新完了を待っています。");
+            MasterPlcState terminal = await WaitForCompleteAsync(session, expected: true, ct);
+
+            stage = "更新要求の解除";
+            reportProgress("更新要求を解除し、PLC の待機復帰を確認しています。");
+            await session.SetRequestAsync(false, ct);
+            await WaitForCompleteAsync(session, expected: false, ct);
+            requestMayBeSet = false;
+
+            stage = "切断";
+            await session.CloseAsync(ct);
+            logger.LogInformation("Master transfer finished. Rows: {Rows}, PLC status: {Status}", rows.Length, terminal.Status);
+            return terminal.Status == 2
+                ? new(true, $"{rows.Length}件の更新が完了しました。")
+                : new(false, $"PLC の更新は成功しませんでした（更新状態: {terminal.Status}）。");
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogWarning("Master transfer canceled or timed out during {Stage}. PLC check required: {Check}", stage, requestMayBeSet);
+            return new(false, $"{stage}でタイムアウトまたは中止しました。", requestMayBeSet);
+        }
+        catch (Exception ex)
+        {
+            string detail = ex switch
+            {
+                TransferProtocolException or OpcUaOperationException or OpcUaEndpointSelectionException => ex.Message,
+                _ => $"通信または実行エラー（{ex.GetType().Name}）。"
+            };
+            logger.LogWarning("Master transfer failed during {Stage}: {Detail}. PLC check required: {Check}",
+                stage, detail, requestMayBeSet);
+            return new(false, $"{stage}: {detail}", requestMayBeSet);
+        }
+        finally
+        {
+            transferGate.Release();
+        }
+    }
+
+    private async Task<MasterPlcState> WaitForCompleteAsync(IMasterPlcSession session, bool expected, CancellationToken ct)
+    {
+        while (true)
+        {
+            MasterPlcState state = await session.ReadStateAsync(ct);
+            if (state.Request != expected)
+                throw new TransferProtocolException("PLC の更新要求が想定外の状態に変化しました。");
+            if (state.Complete == expected)
+                return state;
+            await Task.Delay(options.PollIntervalMilliseconds, ct);
+        }
+    }
+}
