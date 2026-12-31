@@ -165,7 +165,52 @@ try
 catch (OperationCanceledException) { }
 Check(requests.SequenceEqual([(cp, true)]), "unused continuation point released on cancellation");
 
-Console.WriteLine("Passed BrowseVariables checks: tree, arrays, attributes, access, bounds and continuation points.");
+// Several nodes have the same BrowseName. Only the expected path may populate the ready-to-use mapping.
+var pcDateExport = new FoundVariable(Node("auDateTime", "s=server-issued-42", true),
+    "GlobalVars/stOpcUaReceive/stPcMonitor/auDateTime", null, null);
+var pcExport = new[] { pcDateExport }.Concat(new[] { "uStatus", "uStatusEnable", "uStatusError", "bHeartbeat" }
+    .Select(name => new FoundVariable(Node(name, $"s=opaque-{name}", true),
+        $"GlobalVars/stOpcUaReceive/stPcMonitor/{name}", null, null)));
+var masterExport = new[] { "asValues", "uCount", "bUpdateRequest", "bUpdateComplete", "uUpdateStatus" }
+    .Select((name, offset) => new FoundVariable(Node(name, $"s=master-{offset}", true),
+        $"GlobalVars/{(offset < 3 ? "stOpcUaReceive" : "stOpcUaSend")}/stMasterImport/{name}", null, null));
+var legacyExport = new[] { "auPcDateTime", "uPcStatus", "uPcStatusEnable", "uPcStatusError", "bPcHeartbeat" }
+    .Select(name => new FoundVariable(Node(name, $"s=legacy-{name}", true), $"GlobalVars/{name}", null, null));
+var unrelated = new FoundVariable(Node("auDateTime", "s=unrelated", true), "GlobalVars/Other/auDateTime", null, null);
+var discovery = new DiscoveryResult(pcExport.Concat(masterExport).Concat(legacyExport).Append(unrelated).ToArray(), false, false, []);
+using var jsonOutput = new StringWriter();
+ConfigurationOutput.Write(jsonOutput, TextWriter.Null, discovery);
+string[] documents = jsonOutput.ToString().Split(["Structured ReadWriteVariables settings:", "ReadWriteVariables Nodes:"],
+    StringSplitOptions.None);
+using var structured = System.Text.Json.JsonDocument.Parse(documents[1]);
+using var legacySettings = System.Text.Json.JsonDocument.Parse(documents[2]);
+Check(structured.RootElement.GetProperty("Nodes").GetProperty("auPcDateTime").GetString() ==
+    pcDateExport.Node.NamespaceUriNodeId &&
+    structured.RootElement.GetProperty("Master").GetProperty("Nodes").GetProperty("Complete").GetString() ==
+    $"nsu={variableUri};s=master-3" &&
+    legacySettings.RootElement.GetProperty("Nodes").GetProperty("auPcDateTime").GetString() ==
+    $"nsu={variableUri};s=legacy-auPcDateTime" && documents[0].Contains(unrelated.Path),
+    "JSON groups use full browse paths and real server NodeIds");
+using var ambiguousOutput = new StringWriter();
+var ambiguousDate = pcDateExport with
+{
+    Path = "OtherRoot/stOpcUaReceive/stPcMonitor/auDateTime",
+    Node = Node("auDateTime", "s=opaque-second-path", true)
+};
+ConfigurationOutput.Write(ambiguousOutput, TextWriter.Null,
+    discovery with { Variables = discovery.Variables.Append(ambiguousDate).ToArray() });
+string[] ambiguousDocuments = ambiguousOutput.ToString().Split(
+    ["Structured ReadWriteVariables settings:", "ReadWriteVariables Nodes:"], StringSplitOptions.None);
+using var unambiguousPreset = System.Text.Json.JsonDocument.Parse(ambiguousDocuments[1]);
+Check(!unambiguousPreset.RootElement.TryGetProperty("Nodes", out _) && ambiguousDocuments[0].Contains(ambiguousDate.Path),
+    "ambiguous paths appear in catalog and do not populate the PC preset");
+using var incompleteOutput = new StringWriter();
+ConfigurationOutput.Write(incompleteOutput, TextWriter.Null, discovery with { NodeLimited = true });
+Check(incompleteOutput.ToString().Contains("\"Complete\": false") &&
+    !incompleteOutput.ToString().Contains("Structured ReadWriteVariables settings:"),
+    "a partial browse never suggests an incomplete preset");
+
+Console.WriteLine("Passed BrowseVariables checks: tree, arrays, attributes, access, bounds, continuation points and JSON exports.");
 
 OpcUaDiscoveredNode Node(string name, string identifier, bool isVariable = false) =>
     new(name, name, $"ns={index};{identifier}", $"nsu={variableUri};{identifier}", isVariable);

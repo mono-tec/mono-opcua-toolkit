@@ -41,4 +41,4 @@ dotnet run --project samples/BrowseVariables -- samples/BrowseVariables/settings
 - `DataType` は型の NodeId と取得できた型名です。 `ValueRank` の `-1` はスカラー、正の値は配列の次元数です。 `ArrayDimensions` の `0` はサーバーが最大長を指定していないことを表します。
 - `AccessLevel` はサーバー側の値属性に対するアクセス、`UserAccessLevel` は現在の接続ユーザーのアクセスです。どちらも `Read / Write` などの表記とビット値を表示します。取得できなかった属性は StatusCode とその16進値で確認できます。
 
-従来のPC監視用5変数が、制限のかからない探索でそれぞれ一意に見つかった場合は、末尾に `ReadWriteVariables Nodes:` と従来形式の JSON も出力されます。構造体メンバーは各ノードの `ExpandedNodeId` を確認してください。
+末尾の `Browse variable catalog:` には各変数の `BrowsePath` と `ExpandedNodeId` が JSON で出ます。同じ BrowseName のメンバーは階層で照合してください。構造体の PC 監視・マスタ変数がグループごとに一意に見つかると、`Structured ReadWriteVariables settings:` に対応する `Nodes`／`Master.Nodes` が出ます。ReadWriteVariables の設定へ必要な部分を転記してください。従来の PC 監視用5変数が一意に見つかると、従来形式の `ReadWriteVariables Nodes:` も出ます。パスが曖昧なグループと探索が不完全な結果では、設定用のグループは生成されません。

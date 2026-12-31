@@ -85,30 +85,10 @@ try
         foreach (string issue in result.Issues)
             Console.Error.WriteLine($"Browse incomplete: {issue}");
 
-        // Retain the legacy JSON mapping when every old target is unambiguous.
-        string[] targets = ["auPcDateTime", "uPcStatus", "uPcStatusEnable", "uPcStatusError", "bPcHeartbeat"];
-        var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
-        bool hasLegacyTargets = result.Variables.Any(v => targets.Contains(v.Node.BrowseName));
-        if (!result.Incomplete && hasLegacyTargets)
-        {
-            foreach (string name in targets)
-            {
-                var matches = result.Variables.Where(v => v.Node.BrowseName == name).ToArray();
-                if (matches.Length == 1)
-                    mapping.Add(name, matches[0].Node.NamespaceUriNodeId);
-                else
-                    Console.Error.WriteLine($"Legacy mapping: expected one node for {name}; found {matches.Length}.");
-            }
-        }
-
         browseSucceeded = result.Variables.Count > 0 && !result.Incomplete;
         if (result.Variables.Count == 0)
             Console.Error.WriteLine("No Variable nodes were found.");
-        if (mapping.Count == targets.Length)
-        {
-            Console.WriteLine("ReadWriteVariables Nodes:");
-            Console.WriteLine(JsonSerializer.Serialize(new { Nodes = mapping }, new JsonSerializerOptions { WriteIndented = true }));
-        }
+        ConfigurationOutput.Write(Console.Out, Console.Error, result);
     }
     finally
     {

@@ -2,6 +2,24 @@
 
 Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.Client` で PLC に送信する Run Once アプリです。タスクスケジューラが1分ごとに起動します。時刻配列と状態3ワードの書き込みがすべて `Good` になったときだけ、PLC から読んだ `bPcHeartbeat` を反転します。詳しくは [設計仕様](../../docs/phase2-pc-status-monitor.md) を参照してください。
 
+## Host／Core／Plugins
+
+| プロジェクト | 責務 |
+|---|---|
+| `PcStatusMonitor` | 起動引数、設定の読み込み、Plugin の DI 登録、実行制御と終了処理。Publish と Installer の対象 |
+| `PcStatusMonitor.Core` | Plugin 契約、時刻配列の定義検証、監視ビットの集約処理、OPC UA 配送、Serilog、名前付き Mutex |
+| `PcStatusMonitor.Plugins` | Windows 時刻、PC 状態の収集、Windows サービス監視、ドライブ監視 |
+
+Plugin を追加する場合は Core をプロジェクト参照し、監視センサーなら `IPcStatusProbe` を実装します。 `Type` で JSON の `Monitors[].Type` と照合し、`Configure` で項目固有の設定を検証します。Host の `HostPlugins.Register` で `services.AddSingleton<IPcStatusProbe, MyProbe>()` のように登録すると、その Type を JSON で選べます。時刻源や監視全体を差し替える Host は `IPcTimePlugin`／`IPcStatusPlugin` をそれぞれ1つ登録します。
+
+時刻・監視 Plugin は送信用データを返します。Core が全項目を一括送信し、すべての結果が Good の場合にだけ Heartbeat を1回反転します。別の Host を運用する場合は、その実行プロジェクトを発行し、Installer のタスク名・配置先・Mutex 名などを分けてください。
+
+Visual Studio では `PcStatusMonitor` をスタートアッププロジェクトにし、起動引数に `--config "C:\path\to\appsettings.json"` を指定して F5 を押します。同じ設定を使う定期タスクを止めた状態で検証してください。
+
+## 構造体 NodeId
+
+新規導入の [設定例](config/appsettings.example.json) は `stOpcUaReceive.stPcMonitor` のメンバーを使用します。 `Nodes` の `DateTime`、`Status`、`Enable`、`Error`、`Heartbeat` に BrowseVariables で確認した名前空間 URI 付き NodeId を入れます。独立した旧グローバル変数へも、これらの値を指定すれば送信できます。上書きインストール時の設定を移行する場合は、既存ファイルの `Nodes` を手動で更新してください。
+
 ## インストール
 
 1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。プログラムの旧配置先から移設する場合は、アンインストールしてから新しい既定先へインストールしてください。

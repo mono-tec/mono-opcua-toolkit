@@ -5,6 +5,7 @@ namespace ReadWriteVariables;
 internal interface IVariableSession
 {
     Task<OpcUaReadResult> ReadAsync(string nodeId);
+    Task<(byte? Access, OpcUaStatus Status)> ReadUserAccessAsync(string nodeId);
     Task<IReadOnlyList<OpcUaReadResult>> ReadManyAsync(IReadOnlyList<string> nodeIds);
     Task<OpcUaStatus> WriteAsync(OpcUaWriteRequest request);
     Task<OpcUaStatus> WriteHeartbeatAsync(string nodeId, bool value);
@@ -14,6 +15,11 @@ internal interface IVariableSession
 internal sealed class VariableSession(OpcUaClientSession session) : IVariableSession
 {
     public Task<OpcUaReadResult> ReadAsync(string nodeId) => session.ReadAsync(nodeId);
+    public async Task<(byte? Access, OpcUaStatus Status)> ReadUserAccessAsync(string nodeId)
+    {
+        var attributes = await session.ReadVariableAttributesAsync(nodeId);
+        return (attributes.UserAccessLevel, attributes.UserAccessLevelStatus);
+    }
 
     public Task<IReadOnlyList<OpcUaReadResult>> ReadManyAsync(IReadOnlyList<string> nodeIds) =>
         session.ReadManyAsync(nodeIds);
@@ -30,7 +36,16 @@ internal static class Verification
 {
     public static async Task RunAsync(IVariableSession session, Settings settings, StepLog log)
     {
-        string[] ids = Settings.Names.Select(name => settings.Nodes[name]).ToArray();
+        if (settings.Nodes is { } nodes)
+            await RunPcAsync(session, settings, nodes, log);
+        if (settings.Master is { } master)
+            await MasterVerification.RunAsync(session, master, settings.EnableWrites, log);
+    }
+
+    private static async Task RunPcAsync(IVariableSession session, Settings settings,
+        Dictionary<string, string> nodes, StepLog log)
+    {
+        string[] ids = Settings.Names.Select(name => nodes[name]).ToArray();
         string[] payloadIds = ids[..^1];
         var single = new OpcUaReadResult[ids.Length];
 
@@ -50,6 +65,7 @@ internal static class Verification
             return;
         }
 
+        await RequireWriteAccessAsync(session, ids, Settings.Names, log);
         TestValues payload = settings.TestValues!;
         OpcUaWriteRequest[] requests = payload.ToWrites(payloadIds);
         var payloadNames = Settings.Names.Take(requests.Length).ToArray();
@@ -115,7 +131,29 @@ internal static class Verification
         log.Line("Payload and Heartbeat readback verified. Check the received values in KV STUDIO.");
     }
 
-    private static void CheckReads(IReadOnlyList<OpcUaReadResult> items, IReadOnlyList<string> names, StepLog log)
+    internal static async Task RequireWriteAccessAsync(IVariableSession session, IReadOnlyList<string> nodes,
+        IReadOnlyList<string> names, StepLog log)
+    {
+        for (int index = 0; index < nodes.Count; index++)
+        {
+            string name = names[index];
+            var (access, status) = await log.RunAsync($"Read UserAccessLevel {name}", () => session.ReadUserAccessAsync(nodes[index]));
+            log.Status($"{name} UserAccessLevel", status, access);
+            if (!status.IsGood || access is null || (access.Value & 0x02) == 0)
+                throw new VerificationException($"Current user cannot write {name} ({status}). No write was sent for this group.");
+        }
+    }
+
+    private static void CheckReads(IReadOnlyList<OpcUaReadResult> items, IReadOnlyList<string> names, StepLog log) =>
+        CheckReads(items, names, log, (name, value) => name switch
+        {
+            Settings.DateTimeName => value is ushort[] { Length: 8 },
+            Settings.HeartbeatName => value is bool,
+            _ => value is ushort
+        });
+
+    internal static void CheckReads(IReadOnlyList<OpcUaReadResult> items, IReadOnlyList<string> names, StepLog log,
+        Func<string, object?, bool> hasExpectedType)
     {
         if (items.Count != names.Count)
             throw new VerificationException("Unexpected number of read results.");
@@ -126,12 +164,7 @@ internal static class Verification
             var result = items[index];
             string name = names[index];
             log.Status(name, result.Status, result.Value);
-            allValid &= result.Status.IsGood && (name switch
-            {
-                Settings.DateTimeName => result.Value is ushort[] { Length: 8 },
-                Settings.HeartbeatName => result.Value is bool,
-                _ => result.Value is ushort
-            });
+            allValid &= result.Status.IsGood && hasExpectedType(name, result.Value);
         }
         if (!allValid)
             throw new VerificationException("A read returned a non-Good status or an unexpected data type or array length.");

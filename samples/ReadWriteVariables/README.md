@@ -1,25 +1,31 @@
 # ReadWriteVariables
 
-KV-X500 の検証用 OPC UA ノードを使い、単一・一括 Read、型付き Write、項目別 StatusCode、読み戻しを確認するコンソールサンプルです。送信は1回で終了します。
+OPC UA の読み取り、型付き Write、項目別 StatusCode と読み戻しを確認する Run Once サンプルです。[構造体用設定](settings.structure.example.json) は PC 監視の UInt16、Boolean、UInt16[8] と、マスタ用の String[1000]、件数・ハンドシェイク変数を使います。[従来形式の設定](settings.example.json) では個別のグローバル変数も扱えます。
 
-## 設定と起動
+## Visual Studio と JSON 設定
 
-1. 同梱の `settings.json` は、同じ PC の KV-X500 シミュレータ（`opc.tcp://localhost:4840`）で確認済みの5変数を使う書き込み検証用です。`EnableWrites: true` のため、起動すると試験値を書き込む構成です。
-2. Visual Studio で `ReadWriteVariables` をスタートアッププロジェクトに設定し、シミュレータを起動してから F5 で実行します。起動引数が空なら出力先の `settings.json` を読みます。ビルド時に、出力先にファイルがない場合またはプロジェクト側が新しい場合にコピーします。同梱設定は発行物にはコピーしません。
-3. 読み取り専用なら、`EnableWrites: false` の `settings.example.json` を起動引数に指定します。個人設定が必要な場合は、Git 管理外の `settings.local.json` を作成して引数に指定してください。CLI で読み取り専用の設定を指定する例です。
+1. `MonoTec.OpcUa.Client.slnx` で `ReadWriteVariables` をスタートアッププロジェクトにし、引数なしで F5 を押します。構造体用の読取専用サンプルが使われます。
+2. 別の接続先や NodeId で確認する場合は、設定例から `settings.local.json` を作り、Visual Studio の起動引数に絶対パスを1つ指定します。CLI でも指定できます。
+3. [BrowseVariables](../BrowseVariables/README.md) の `ExpandedNodeId` を転記します。構造体の親ではなく、各メンバーに割り当てられた NodeId を使います。旧グローバル変数を使う場合は従来形式の設定例を指定します。
 
 ```powershell
-dotnet run --project samples/ReadWriteVariables -- samples/ReadWriteVariables/settings.example.json
+dotnet run --project samples/ReadWriteVariables -- samples/ReadWriteVariables/settings.structure.example.json
 ```
 
-## 検証手順
+| 項目 | 内容 |
+|---|---|
+| `Nodes` | PC 監視用の5ノード。既存のキー名は維持。マスタだけの試験ではセクションを省略 |
+| `Master.Nodes` | `Values`、`Count`、`Request`、`Complete`、`Status`。PC 監視だけの試験では `Master` を省略 |
+| `EnableWrites` | 既定は `false`。PC 監視の書き込みを許可するときは、試験値とともに明示設定 |
+| `TestValues`、`UseBatchWrite` | PC 監視の時刻8要素と状態3ワードの試験値。書き込みは `true` で一括、`false` で個別 |
+| `Master.EnableArrayWrite`、`Master.TestValues` | `EnableWrites` と両方が `true` のときだけ、指定した1～1,000件の半角英数字（各1～5文字）を String[1000] に書く。未使用要素は空文字 |
 
-- 読み取り専用の試験は `EnableWrites: false` で実行します。時刻8要素の `UInt16[]`、状態3ワードの `UInt16`、Heartbeat の `Boolean` を単一・一括の両方で読み、型と結果を確認します。
-- 書き込みは、管理者指定のシミュレータと試験用ノードに限ります。PC Status Monitor など他の送信元を停止してから、`TestValues` を設定し、`EnableWrites: true` にします。時刻欄は8個の試験値を PLC と取り決めた添字順で指定します。例の値は時刻の添字仕様を定義しません。
-- `UseBatchWrite: false` で4項目を個別に、`true` で一括で書き込みます。各モードを別々に実行してください。4項目の Write がすべて Good で読み戻しも一致したときだけ、Heartbeat の現在値を読んで反転し、読み戻します。
-- 失敗時に一部の公開変数へ試験値が残る場合があります。Heartbeat 応答が不明な場合は自動再試行を行いません。再実行の前に PLC 側の状態を確認してください。
-- OPC UA からの読み戻しに加え、KV STUDIO で受信パルスと確定値を確認します。公開変数の読み戻しだけでは PLC 内部での受信確定は確認できません。
+## 書き込み検証
 
-ログには各通信処理の開始・終了、所要時間、取得できた StatusCode を表示します。終了コードは `0` が検証・切断成功、`1` が通信・検証失敗、`2` が引数・設定の不正です。
+PLC と HMI の試験環境を確認し、同じノードに送信する PC Status Monitor のタスクや Blazor の転送を止めてから実行します。書き込み対象の `UserAccessLevel` を確認し、読み取り専用のノードや権限が不明なノードへの書き込みは行いません。
 
-関連: [#1 型と項目別ステータス](https://github.com/mono-tec/mono-lib-opcua-client/issues/1) · [#3 基本通信](https://github.com/mono-tec/mono-lib-opcua-client/issues/3)
+- PC 監視は4項目の Write がすべて Good で、型と値の読み戻しが一致した場合に Heartbeat を反転します。Heartbeat の書き込み結果と読み戻しも確認します。応答が不明な場合は、PLC 側の状態を確認してから再試験してください。
+- マスタ配列の単体試験では、更新要求・完了が OFF の状態で String[1000] を書き、全要素を読み戻します。件数・更新要求・完了・更新状態は読み取りのみです。PLC に取り込み確定を要求する試験は Blazor の転送で行います。
+- OPC UA の読み戻し結果に加え、KV STUDIO で PLC の受信領域と確定値を確認してください。
+
+終了コードは `0` が検証と切断の成功、`1` が通信・検証失敗、`2` が引数・設定エラーです。

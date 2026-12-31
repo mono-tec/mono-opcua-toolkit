@@ -58,17 +58,17 @@ PLC を構造体化した場合も、[BrowseVariables](../BrowseVariables/README
 
 `Masters` がない既存設定は、直下の `ValuesNodeId`、`CountNodeId`、`RequestNodeId`、`CompleteNodeId`、`StatusNodeId` と既存のタイムアウト・ポーリング設定を持つ単一のサンプルとして読み込まれます。複数マスタへ移行するときは設定のバックアップを取り、設定例の `Masters` を追加し、現在の NodeId と時間設定を最初の定義の `OpcUa` に転記してから次の定義を追加してください。 `PreviewRowLimit` の場所は同じです。 `Masters` がある場合は新形式が使用され、空配列の場合は選択できるマスタがなくなります。無効なマスタ定義は起動ログで確認してください。
 
-### サンプルの PLC グローバル変数
+### サンプルの PLC 構造体メンバー
 
 サンプルの NodeId は名前空間 URI `urn:KEYENCE:PLC:OpcUaServer` を使います。次のキーは選択したマスタの `OpcUa` 以下を指します。
 
 | PLC 変数 | PLC データ型 | OPC UA | 設定のキー |
 |---|---|---|---|
-| asMasterValues | ARRAY[0..999] OF STRING[5] | String、1次元、1,000要素、入出力 | Arrays[0].NodeId |
-| uMasterCount | UINT | UInt16、入出力 | CountNodeId |
-| bMasterUpdateRequest | BOOL | Boolean、入出力 | RequestNodeId |
-| bMasterUpdateComplete | BOOL | Boolean、PLC からの出力 | CompleteNodeId |
-| uMasterUpdateStatus | UINT | UInt16、PLC からの出力 | StatusNodeId |
+| stOpcUaReceive.stMasterImport.asValues | ARRAY[0..999] OF STRING[5] | String、1次元、1,000要素、入出力 | Arrays[0].NodeId |
+| stOpcUaReceive.stMasterImport.uCount | UINT | UInt16、入出力 | CountNodeId |
+| stOpcUaReceive.stMasterImport.bUpdateRequest | BOOL | Boolean、入出力 | RequestNodeId |
+| stOpcUaSend.stMasterImport.bUpdateComplete | BOOL | Boolean、PLC からの出力 | CompleteNodeId |
+| stOpcUaSend.stMasterImport.uUpdateStatus | UINT | UInt16、PLC からの出力 | StatusNodeId |
 | asMasterValuesCurrent | ARRAY[0..999] OF STRING[5] | 非公開 | — |
 | uMasterCountCurrent | UINT | 非公開 | — |
 
@@ -87,9 +87,9 @@ PLC 側では、要求が ON の間は確定結果と更新完了を保持し、
 
 ### 件数ノードを確認する
 
-件数が `BadNodeIdUnknown` の場合、まず Host の `Application settings` ログに出力された実行用設定を開き、選んだマスタの `OpcUa.CountNodeId`（旧形式では `Plugins:MasterImport:CountNodeId`）を確認します。既定値は `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uMasterCount` です。既存の実行用設定はサンプルを更新しても自動では上書きされません。
+件数が `BadNodeIdUnknown` の場合、まず Host の `Application settings` ログに出力された実行用設定を開き、選んだマスタの `OpcUa.CountNodeId`（旧形式では `Plugins:MasterImport:CountNodeId`）を確認します。標準サンプルは `nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.uCount` です。既存の実行用設定はサンプルを更新しても自動では上書きされません。
 
-KV-STUDIO 側では、現在シミュレータで実行しているプロジェクトの `uMasterCount` を OPC UA に読み書き可で公開し、設定をシミュレータに反映します。[BrowseVariables](../BrowseVariables/README.md) で同じ接続先の公開変数を参照し、表示された名前空間 URI 付き NodeId を転記します。Browse 名と NodeId の文字列部分は一致しない場合があります。データ型はスカラーの UInt16 です。シミュレータに件数ノードが見つからない場合は、公開設定と反映先を確認してください。設定変更後は Host を再起動します。
+KV-STUDIO 側では、現在シミュレータで実行しているプロジェクトの受信構造体にある `uCount` を OPC UA に読み書き可で公開し、設定をシミュレータに反映します。[BrowseVariables](../BrowseVariables/README.md) で同じ接続先の公開変数を参照し、表示された名前空間 URI 付き NodeId を転記します。Browse 名と NodeId の文字列部分は一致しない場合があります。データ型はスカラーの UInt16 です。シミュレータに件数ノードが見つからない場合は、公開設定と反映先を確認してください。設定変更後は Host を再起動します。
 
 ## OPC UA 接続設定
 

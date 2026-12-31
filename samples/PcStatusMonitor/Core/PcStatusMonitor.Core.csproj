@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/MonoTec.OpcUa.Client/MonoTec.OpcUa.Client.csproj" />
+    <PackageReference Include="Serilog" Version="4.3.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <InternalsVisibleTo Include="PcStatusMonitor" />
+    <InternalsVisibleTo Include="PcStatusMonitor.Plugins" />
+    <InternalsVisibleTo Include="PcStatusChecks" />
+  </ItemGroup>
+</Project>

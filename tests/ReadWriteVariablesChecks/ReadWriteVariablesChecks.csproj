@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../samples/ReadWriteVariables/ReadWriteVariables.csproj" />
+    <None Include="../../samples/ReadWriteVariables/settings.structure.example.json" Link="settings.structure.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

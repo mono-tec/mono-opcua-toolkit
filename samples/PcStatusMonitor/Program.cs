@@ -53,17 +53,7 @@ static int Run(string[] args)
         Log.Information("Using application settings {SettingsFile}.", config);
         DateTimeField[] timeLayout = settings.Validate();
 
-        using var mutex = new Mutex(false, settings.MutexKey);
-        bool acquired;
-        try { acquired = mutex.WaitOne(0); }
-        catch (AbandonedMutexException) { acquired = true; }
-        if (!acquired)
-        {
-            Log.Warning("Skipped because another instance is running.");
-            return 3;
-        }
-
-        try
+        return RunOnceMutex.Run(settings.MutexKey, () =>
         {
             if (File.Exists(Path.Combine(baseDirectory, "control", "stop-request.flag")))
             {
@@ -71,11 +61,14 @@ static int Run(string[] args)
                 return 0;
             }
 
-            // The thread that acquires the Windows mutex also releases it.
+            // The same thread retains the mutex until the Run Once operation completes.
             RunOnceAsync(settings, timeLayout, Path.Combine(baseDirectory, "pki")).GetAwaiter().GetResult();
             return 0;
-        }
-        finally { mutex.ReleaseMutex(); }
+        }, () =>
+        {
+            Log.Warning("Skipped because another instance is running.");
+            return 3;
+        });
     }
     catch (Exception ex) when (ex is ArgumentException or JsonException or IOException or UnauthorizedAccessException)
     {
@@ -117,62 +110,17 @@ static async Task RunOnceAsync(AppSettings settings, DateTimeField[] timeLayout,
 {
     var services = new ServiceCollection();
     services.AddLogging();
-    services.AddSingleton<IPcStatusProbe, WindowsServiceMonitor>();
-    services.AddSingleton<IPcStatusProbe, DriveMonitor>();
+    HostPlugins.Register(services);
     services.AddMonoTecOpcUaClient(settings.Connection, pkiRoot,
         endpoint => Log.Information("OPC UA discovered endpoint: {Endpoint}", endpoint));
     await using ServiceProvider provider = services.BuildServiceProvider();
-    MonitorPlan[] plans = MonitorConfiguration.Bind(settings.Monitors, provider.GetServices<IPcStatusProbe>());
+
     using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(settings.RunTimeoutSeconds));
     Log.Information("Started a PC status run.");
-    StatusWords words = await StatusWords.MeasureAsync(plans, (bit, result) =>
-    {
-        if (result.State == ProbeState.Error) Log.Warning("Monitor bit {Bit} failed ({ErrorCode}).", bit, result.ErrorCode);
-    }, TimeSpan.FromSeconds(2), budget.Token);
-    ushort[] time = LocalClockWords.Encode(TimeProvider.System.GetLocalNow(), timeLayout);
-    string security = $"{settings.Connection.EffectiveSecurityMode} / {settings.Connection.EffectiveSecurityPolicy} / "+
-        settings.Connection.AuthenticationMode;
-    Log.Information("Opening OPC UA session with security {Security} and PKI folder {PkiDirectory}.", security, pkiRoot);
-    OpcUaClientSession openSession;
-    try
-    {
-        openSession = await provider.GetRequiredService<OpcUaClient>().ConnectAsync(budget.Token);
-    }
-    catch (OpcUaEndpointSelectionException ex)
-    {
-        throw new DeliveryException(ex.Message, ex);
-    }
-    catch (InvalidOperationException ex)
-    {
-        throw new DeliveryException($"OPC UA session open failed ({security}). Check the OPC UA client configuration and PKI directory.", ex);
-    }
-
-    await using OpcUaClientSession session = openSession;
-    Log.Information("OPC UA session opened.");
-    try
-    {
-        await Delivery.SendAsync(new OpcUaPcTransport(session, settings.Nodes), time, words, budget.Token,
-            (operation, status) =>
-            {
-                var level = status.IsGood ? Serilog.Events.LogEventLevel.Information : Serilog.Events.LogEventLevel.Warning;
-                Log.Write(level, "OPC UA {Operation} returned {Status} (0x{StatusCode:X8}).",
-                    operation, status.ToString(), status.Code);
-            });
-        Log.Information("Payload accepted and heartbeat updated.");
-    }
-    finally
-    {
-        // Give cleanup its own short budget even if the send budget has expired.
-        using var closeBudget = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-        try
+    PcStatusPayload payload = await PcStatusPayload.CollectAsync(provider.GetRequiredService<IPcTimePlugin>(),
+        provider.GetRequiredService<IPcStatusPlugin>(), timeLayout, settings.Monitors, (bit, result) =>
         {
-            OpcUaStatus close = await session.CloseAsync(closeBudget.Token);
-            if (close.IsGood) Log.Information("OPC UA session closed (0x{StatusCode:X8}).", close.Code);
-            else Log.Warning("Session close returned {Status} (0x{StatusCode:X8}).", close.ToString(), close.Code);
-        }
-        catch (Exception ex) when (ex is OpcUaOperationException or OperationCanceledException)
-        {
-            Log.Warning("Session close failed ({ErrorType}).", ex.GetType().Name);
-        }
-    }
+            if (result.State == ProbeState.Error) Log.Warning("Monitor bit {Bit} failed ({ErrorCode}).", bit, result.ErrorCode);
+        }, budget.Token);
+    await PcStatusDelivery.RunAsync(provider.GetRequiredService<OpcUaClient>(), settings, payload, pkiRoot, budget.Token);
 }
