@@ -18,7 +18,19 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 ## 構造体 NodeId
 
-新規導入の [設定例](config/appsettings.example.json) は `stOpcUaReceive.stPcMonitor` のメンバーを使用します。 `Nodes` の `DateTime`、`Status`、`Enable`、`Error`、`Heartbeat` に BrowseVariables で確認した名前空間 URI 付き NodeId を入れます。独立した旧グローバル変数へも、これらの値を指定すれば送信できます。上書きインストール時の設定を移行する場合は、既存ファイルの `Nodes` を手動で更新してください。
+新規導入の [設定例](config/appsettings.example.json) は `stOpcUaReceive.stPcMonitor` のメンバーを使用します。上書きインストールでは、ウィザードの **Monitor settings** で **Switch default legacy PLC NodeIds to the structure members** を選ぶと、旧標準の NodeId を構造体用に更新できます。独自 NodeId が含まれる設定は、管理者権限で `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を開き、BrowseVariables で確認した値を `Nodes` に設定してください。
+
+```json
+"Nodes": {
+  "DateTime": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.auDateTime",
+  "Status": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatus",
+  "Enable": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatusEnable",
+  "Error": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatusError",
+  "Heartbeat": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.bHeartbeat"
+}
+```
+
+ログの `Write auPcDateTime` などは項目ラベルです。 `BadNodeIdUnknown` が出る場合は、ログに表示された実行用設定の `Nodes` と、同じ OPC UA 接続先の BrowseVariables に表示された `ExpandedNodeId` を照合してください。
 
 ## インストール
 
@@ -75,7 +87,8 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 - `Enabled` を `true` にすると監視し、`false` にすると無効になります。サンプルの監視項目は初期状態では無効です。
 - `WindowsServiceMonitor` の `Settings.ServiceName` に Windows のサービス名を指定します。PostgreSQL の設定例は `postgresql-x64-17` です。
-- `DriveMonitor` の `Settings.DriveLetter` に監視するドライブ文字を1文字で指定します。`E:` を監視する場合は `E` と入力します。
+- インストーラの **Monitor settings** で、外付けストレージのドライブ文字を A～Z の1文字で選べます。 `DriveMonitor` が1件の場合に既存値が表示され、選択した値が `Settings.DriveLetter` に反映されます。複数件ある場合は、対象の `Bit` を確認して JSON で変更してください。
+- ドライブ文字の変更は `Enabled` の値を保持します。監視を開始するには、対象の `DriveMonitor` を有効にしてください。
 
 ```json
 {
