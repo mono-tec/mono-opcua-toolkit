@@ -1,6 +1,6 @@
 # PC Status Monitor
 
-Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.Client` で PLC に送信する Run Once アプリです。タスクスケジューラが1分ごとに起動します。時刻配列と状態3ワードの書き込みがすべて `Good` になったときだけ、PLC から読んだ `bPcHeartbeat` を反転します。詳しくは [設計仕様](../../docs/phase2-pc-status-monitor.md) を参照してください。
+Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.Client` で PLC に送信する Run Once アプリです。タスクスケジューラが1分ごとに起動します。時刻配列と状態3ワードの書き込みがすべて `Good` になったときだけ、設定の `Nodes.Heartbeat` で指定した値を読み、反転して書き戻します。標準設定では `stOpcUaReceive.stPcMonitor.bHeartbeat` を使用します。詳しくは [設計仕様](../../docs/phase2-pc-status-monitor.md) を参照してください。
 
 ## Visual Studio で起動する
 
