@@ -7,7 +7,7 @@
 - 発行済みの PC Status Monitor で停止フラグによるスキップと通信失敗時の終了を確認しました。発行済みの Blazor は構造体用の設定で起動し、CSV 取込画面の HTTP 応答を確認しました。
 - BrowseVariables の実地確認では、KEYENCE の構造体メンバーの NodeId・型・アクセス権限を取得できたことが報告されています。
 - 回帰テストでは、構造体を表す NodeId、読取専用ノードの保護、Heartbeat の順序、Plugin の DI 登録と Mutex、CSV の7件・1,000件・件数縮小、不正データと転送失敗・排他を検証します。
-- KV-8000 実機では PcStatusMonitor から暗号化・ユーザー認証で接続できることを確認しました。構造体メンバーの実機読み書き、Blazor のマスタ転送、PLC・HMI への反映は別途確認します。 [実機接続の検証記録](pc-status-monitor.md#2026-12-31-kv-8000-実機での接続確認)
+- KV-8000 実機では PcStatusMonitor と MonoMaint OPC UA の暗号化・ユーザー認証による接続を確認しました。Blazor は Windows サービスで動作し、1,000件の転送と HMI への反映まで確認済みです。 [PcStatusMonitor の接続記録](pc-status-monitor.md#2026-12-31-kv-8000-実機での接続確認) · [Blazor の実機検証](#2026-12-31-kv-8000-実機での-blazor-マスタ転送)
 
 ## 移行手順
 
@@ -44,3 +44,17 @@ Windows サービスとして起動した直後、ProgramData の `appsettings.j
 | 設定ファイルがある状態で新規設定の生成処理を呼ぶ | 既存の `appsettings.json` の内容が保持される | 隔離テストで確認。旧 Installer が壊した JSON は [手動で修復](../../samples/MonoMaintOpcUa/README.md#設定-json-の文字化けでサービスが停止する場合) |
 
 PcStatusMonitor の新規設定は Inno Setup の `[Files]` でテンプレートをコピーする。ウィザードでドライブ文字または旧標準 NodeId を変更する場合は、`UpdateMonitorSettings.ps1` が UTF-8 を指定して読み込み、UTF-8 の一時ファイルに書いてから置き換える。Blazor の旧 Installer で問題となった ANSI 変換を通らないことをコード上で確認した。
+
+## 2026-12-31 KV-8000 実機での Blazor マスタ転送
+
+| 確認項目 | 結果 |
+|---|---|
+| Windows サービス | `MonoMaintOpcUa` が正常に起動 |
+| 暗号化通信・ユーザー認証 | `SignAndEncrypt / Basic256Sha256 / UserName` で接続成功 |
+| CSV 取り込みと PLC 転送 | 1,000件を読み込み、文字列配列を構造体メンバーに正常転送 |
+| マスタ更新ハンドシェイク | 正常完了。PLC の更新結果は Status `2`（更新完了） |
+| HMI | `1000／1000件`、更新完了、先頭5件の値が正しいことを確認 |
+
+初回接続では `BadCertificateUntrusted (0x801A0000)` と `Could not verify security on OpenSecureChannel response.` が出力され、PLC の公開証明書が Blazor の `pki\rejected\certs` に保存された。対象 PLC の証明書であることを照合し、Blazor の信頼ストアへ登録した後に接続と転送が成功した。 [証明書を1件だけ追加する手順](../../samples/MonoMaintOpcUa/README.md#サーバー証明書を1件だけ登録する)
+
+現行ライブラリを使った隔離環境の確認では、SDK が `rejected\certs` と `trusted\certs` を参照し、確認済みの1ファイルを追加すると既存の信頼済み証明書が残ることを確認した。同名ファイルは上書きせず、残りの拒否証明書は信頼ストアに追加されなかった。 [証明書のバックアップ・復元](../../plc/Keyence/KV8000/README.md#pki-のバックアップと復元)
