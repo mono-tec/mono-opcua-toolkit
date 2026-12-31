@@ -4,7 +4,7 @@ using Serilog.Core;
 
 namespace PcStatusMonitor;
 
-internal static class PcStatusLog
+public static class PcStatusLog
 {
     internal const int DefaultRetentionDays = 30;
     internal const string SettingsFileName = "logging.json";
@@ -43,5 +43,5 @@ internal static class PcStatusLog
     }
 }
 
-internal sealed record PcStatusLogSettings(
+public sealed record PcStatusLogSettings(
     string Directory, int RetentionDays);

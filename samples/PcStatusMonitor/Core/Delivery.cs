@@ -25,7 +25,7 @@ internal sealed class OpcUaPcTransport(OpcUaClientSession session, PlcNodes node
         session.WriteAsync(new OpcUaWriteRequest(nodes.Heartbeat, value), token);
 }
 
-internal sealed class DeliveryException(string message, Exception? cause = null) : Exception(message, cause);
+public sealed class DeliveryException(string message, Exception? cause = null) : Exception(message, cause);
 
 internal static class Delivery
 {

@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace PcStatusMonitor;
 
-internal sealed class WindowsServiceMonitor : IPcStatusProbe
+public sealed class WindowsServiceMonitor : IPcStatusProbe
 {
     public string Type => nameof(WindowsServiceMonitor);
 
@@ -59,7 +59,7 @@ internal sealed class WindowsServiceMonitor : IPcStatusProbe
     private static extern bool CloseServiceHandle(nint handle);
 }
 
-internal sealed class DriveMonitor : IPcStatusProbe
+public sealed class DriveMonitor : IPcStatusProbe
 {
     public string Type => nameof(DriveMonitor);
 

@@ -4,6 +4,8 @@
     <Project Path="samples/BrowseVariables/BrowseVariables.csproj" />
     <Project Path="samples/ReadWriteVariables/ReadWriteVariables.csproj" />
     <Project Path="samples/PcStatusMonitor/PcStatusMonitor.csproj" />
+    <Project Path="samples/PcStatusMonitor/Core/PcStatusMonitor.Core.csproj" />
+    <Project Path="samples/PcStatusMonitor/Plugins/PcStatusMonitor.Plugins.csproj" />
   </Folder>
   <Folder Name="/samples/MonoMaintOpcUa/">
     <Project Path="samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa/MonoMaint.Host.OpcUa.csproj" />
