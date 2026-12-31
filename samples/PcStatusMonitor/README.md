@@ -2,6 +2,82 @@
 
 Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.Client` で PLC に送信する Run Once アプリです。タスクスケジューラが1分ごとに起動します。時刻配列と状態3ワードの書き込みがすべて `Good` になったときだけ、PLC から読んだ `bPcHeartbeat` を反転します。詳しくは [設計仕様](../../docs/phase2-pc-status-monitor.md) を参照してください。
 
+## 必要なソフトウェア
+
+- Visual Studio 2026（Community 版でも可）または Visual Studio Code。 [.NET と Visual Studio の対応表](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#net-versions-and-visual-studio)
+- .NET 10 SDK
+- Inno Setup 6
+- KV-STUDIO と VT-STUDIO（シミュレータを利用できる評価版でも可）
+
+## インストール
+
+### Step 1. ソリューションを開く
+
+Visual Studio でリポジトリ直下の `MonoTec.OpcUa.Client.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
+
+### Step 2. PcStatusMonitor を発行する
+
+Visual Studio のソリューション エクスプローラーで `PcStatusMonitor` を右クリックし、**発行**を選びます。`FolderProfile` を使うと、`samples/PcStatusMonitor/bin/Release/net10.0/publish/` に発行されます。別の PC に .NET ランタイムを同梱して配布する場合は、発行設定で自己完結型と `win-x64` を選びます。Host の発行物にはプロジェクト参照先の Core と Plugins も含まれます。
+
+Visual Studio Code の PowerShell ターミナルでは、リポジトリのルートからビルドと Windows x64 向け自己完結型の発行を実行できます。
+
+```powershell
+dotnet build samples/PcStatusMonitor/PcStatusMonitor.csproj -c Release
+dotnet publish samples/PcStatusMonitor/PcStatusMonitor.csproj -c Release -r win-x64 --self-contained true -o samples/PcStatusMonitor/bin/Release/net10.0/publish
+```
+
+### Step 3. インストーラを作成して実行する
+
+Inno Setup で [Installer/PcStatusMonitor.iss](Installer/PcStatusMonitor.iss) を開き、**Compile** を実行します。PowerShell でも、リポジトリのルートからコンパイルできます。Inno Setup のインストール先が異なる場合は `ISCC.exe` のパスを合わせてください。
+
+```powershell
+& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' 'samples/PcStatusMonitor/Installer/PcStatusMonitor.iss'
+```
+
+既定の出力先は `samples/PcStatusMonitor/Installer/Output/MonoTec.PcStatusMonitor.Setup.exe` です。発行先を変更した場合は Inno Setup のプリプロセッサ定義 `PublishDir` を合わせます。 [Inno Setup の出力先の仕様](https://jrsoftware.org/inno-setup/documentation/topic_setup_outputdir.htm)
+
+生成したインストーラを管理者権限で実行します。既定の配置先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。ウィザードでは **Log folder**、**Log retention**、**Monitor settings** を設定できます。旧配置先から移設する場合は、アンインストール後に新しい配置先へインストールしてください。
+
+### Step 4. タスクの登録を確認する
+
+Windows のタスクスケジューラを開き、タスク スケジューラ ライブラリで `mono-tec PcStatusMonitor` を確認します。初回インストールでは無効で登録されます。アプリの設定と PLC・HMI の起動を済ませてから、Step 7 で有効にします。
+
+### Step 5. 設定ファイルを編集する
+
+管理者権限で `C:\ProgramData\mono-tec\PcStatusMonitor\config\appsettings.json` を開きます。PostgreSQL サービスと外付けストレージの監視は初期状態で無効です。[監視項目の設定](#監視項目の設定) に従い、対象の `Enabled` を `true` にし、`ServiceName` と `DriveLetter` を検証する PC に合わせます。
+
+[接続設定](#opc-ua-の接続設定) と [構造体 NodeId](#構造体-nodeid) を確認します。`DateTimeLayout` の初期値は年・月・日・時・分・秒・0・0の順です。保存した設定は次回のタスク実行時に読み込まれます。
+
+### Step 6. PLC と HMI を起動する
+
+サンプルリポジトリから対応する PLC・HMI プロジェクトを取得します。KV-STUDIO で PLC プロジェクト、VT-STUDIO で HMI プロジェクトを開き、シミュレータで稼働させます。 [PLC・HMI サンプル](https://github.com/mono-tec/mono-sample-keyence-opcua)
+
+同じ PC での検証には [ローカルシミュレータ用の接続設定](#ローカルシミュレータ) を使用します。[実機の接続設定](#実機) では暗号化通信とユーザー認証を使用します。
+
+### Step 7. タスクを有効にして動作を確認する
+
+タスクスケジューラで `mono-tec PcStatusMonitor` を右クリックして **有効**を選びます。以降は Local Service で1分ごとに起動します。すぐに確認する場合は **実行**を選びます。PcStatusMonitor は Run Once 方式で、1回の送信処理が終わると終了します。
+
+HMI の **Status Monitor** 画面で、両方の監視を有効にして監視対象が正常なときの表示を確認します。
+
+| 確認項目 | 正常時の表示 |
+|---|---|
+| PC通信状態 | 正常 |
+| PC最終受信時刻 | Windows のローカル時刻で更新 |
+| PostgreSQL | 稼働中 |
+| 外付けHDD | 接続中 |
+| Status（HEX） | 3 |
+| Enable（HEX） | 3 |
+| Error（HEX） | 0 |
+
+Heartbeat は PLC 内部の受信完了判定と通信タイムアウト監視に使用します。アプリケーションログでは Heartbeat の読み書き結果を、PLC の変数モニタでは正常送信ごとの値の反転を確認できます。HMI は通信状態と最終受信時刻を表示します。
+
+### 更新・アンインストール時の動作
+
+更新インストールでは既存の設定ファイルとタスクの有効状態が保持されます。`MonoTec PcStatusMonitor` という旧名のタスクは、新しいタスクの登録成功後に削除されます。設定の配置先を移行するときは、新しい配置先にファイルがない場合に、旧インストール先または旧 ProgramData から `appsettings.json` と `control\stop-request.flag` がコピーされます。旧ログと PKI は元の場所に残ります。
+
+タスクの `IgnoreNew` とアプリの名前付き Mutex で多重起動を防ぎます。アンインストール時はタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI は保持されます。
+
 ## Host／Core／Plugins
 
 | プロジェクト | 責務 |
@@ -32,17 +108,6 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 ログの `Write auPcDateTime` などは項目ラベルです。 `BadNodeIdUnknown` が出る場合は、ログに表示された実行用設定の `Nodes` と、同じ OPC UA 接続先の BrowseVariables に表示された `ExpandedNodeId` を照合してください。
 
-## インストール
-
-1. `MonoTec.PcStatusMonitor.Setup.exe` を管理者権限で実行します。新規インストールの既定先は `%ProgramFiles%\mono-tec\PcStatusMonitor` です。プログラムの旧配置先から移設する場合は、アンインストールしてから新しい既定先へインストールしてください。
-2. ウィザードの **Log folder** と **Log retention** で、専用のログフォルダと保持日数（1〜365日）を指定します。既定のログフォルダは `%ProgramData%\mono-tec\PcStatusMonitor\logs`、保持日数は30日です。
-3. `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を管理者権限で編集します。制御ファイルと PKI も `%ProgramData%\mono-tec\PcStatusMonitor` 配下に配置します。移行時は、新しい配置先にファイルがない場合に限り、以前のインストール先または旧 ProgramData の `appsettings.json` と `control\stop-request.flag` をコピーします。旧ログと PKI は元の場所に残ります。エンドポイントと5変数の NodeId を確認してください。`DateTimeLayout` のサンプルは年・月・日・時・分・秒・0・0の順です。
-4. タスクスケジューラの `mono-tec PcStatusMonitor` を有効にします。初回は無効で登録され、更新インストールでは既存設定とタスクの有効状態が保たれます。旧名 `MonoTec PcStatusMonitor` が存在する場合は、新しい名前での登録が成功してから旧名の登録を解除します。有効化後にタスクを手動実行し、ログで書き込み結果と Heartbeat の反転を確認できます。
-
-`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。
-
-タスクは Local Service (`S-1-5-19`) で1分ごとに実行します。実行中に次の起動時刻が来た場合は `IgnoreNew` が新規起動をスキップします。アプリ側も Windows の名前付き Mutex で多重起動を防ぎます。アンインストールはタスクを無効にし、実行中の処理が終わってから登録を解除します。設定、制御ファイル、ログ、PKI はアンインストール後も保持します。
-
 ## OPC UA の接続設定
 
 ### ローカルシミュレータ
@@ -62,7 +127,7 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 }
 ```
 
-時刻配列 `DateTimeLayout` の初期値は `［年、月、日、時、分、秒、0、0］` の順です。更新インストールでは既存の `appsettings.json` が保持されます。
+`DateTimeLayout` に指定できる値は `Year`、`Month`、`Day`、`Hour`、`Minute`、`Second`、`Millisecond`、`SundayZero`（日曜=0）、`MondayOne`（月曜=1）、`Zero` です。
 
 ### 実機
 
@@ -83,7 +148,11 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 ## 監視項目の設定
 
-管理者権限で `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を開き、`Monitors` 内の項目を編集してください。保存した設定は **次回の定期実行**から読み込まれます。
+管理者権限で `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を開き、`Monitors` 内の項目を編集してください。サービス名は Windows のサービス管理画面（`services.msc`）または PowerShell で確認できます。
+
+```powershell
+Get-Service -Name 'postgresql-x64-17'
+```
 
 - `Enabled` を `true` にすると監視し、`false` にすると無効になります。サンプルの監視項目は初期状態では無効です。
 - `WindowsServiceMonitor` の `Settings.ServiceName` に Windows のサービス名を指定します。PostgreSQL の設定例は `postgresql-x64-17` です。
@@ -101,9 +170,21 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 `Bit` には項目ごとに異なる 0～15 の番号を指定します。有効なビットは `uPcStatusEnable` が ON になります。ドライブが利用可能なら `uPcStatus` が ON、未接続や準備未完了なら OFF です。アクセス拒否などで状態を取得できない場合は `uPcStatusError` が ON になります。Local Service から参照できるサービスやドライブを指定してください。
 
+## トラブルシューティング
+
+| 現象 | 確認箇所 |
+|---|---|
+| PC通信状態が異常 | PLC またはシミュレータの起動、OPC UA 接続先、タスクの有効状態と実行結果 |
+| PC最終受信時刻が更新されない | タスクの最終実行時刻、OPC UA の接続・書き込み結果、Heartbeat の反転 |
+| PostgreSQL が不明 | PC通信状態、`Enabled`、`ServiceName`、サービスの稼働状態 |
+| 外付けHDD が不明 | PC通信状態、`Enabled`、`DriveLetter`、Local Service からドライブを参照できるか |
+| Enable が 0 | `Monitors[].Enabled`、PC通信状態。PLC サンプルは通信タイムアウト時に状態3ワードを0に初期化します |
+| Error が 0 以外 | ログと `Bit` の割り当てを照合し、該当する監視対象の状態取得エラーを確認 |
+| 設定変更が反映されない | タスクの「操作」の `--config` と、ログの `Using application settings` に表示されるパス |
+
 ## ログと終了コード
 
-Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各ノードの書き込み結果、Heartbeat の読み書き、切断の OPC UA ステータスと異常を記録します。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。ログが見つからない場合は、タスクの「状態」「前回の実行結果」「操作」の `--config` パスを確認します。`Opening OPC UA session` の次に接続エラーが出る場合は、ログに記録されたセキュリティポリシーと接続先の設定を照合します。`DateTimeLayout` が空のときはエラー `2` で終了します。
+既定のログフォルダは `%ProgramData%\mono-tec\PcStatusMonitor\logs`、保持日数は30日（設定範囲は1～365日）です。その日の `pc-status-YYYYMMDD.log` を開くと、接続、書き込み、Heartbeat の読み書き、切断の OPC UA ステータスや異常を確認できます。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。`Opening OPC UA session` の次に接続エラーが出る場合は、ログに記録されたセキュリティポリシーと接続先の設定を照合します。`DateTimeLayout` が空のときはエラー `2` で終了します。
 
 | コード | 意味 |
 | --- | --- |
@@ -112,20 +193,15 @@ Serilog が選択したフォルダの `pc-status-YYYYMMDD.log` に接続、各�
 | `2` | 引数・設定・ローカルファイルエラー |
 | `3` | 多重起動によるスキップ |
 
-## ビルドと単体実行
+## 単体実行
 
-リポジトリのルートで Windows x64 向けに自己完結型で発行し、Inno Setup で `Installer/PcStatusMonitor.iss` をコンパイルします。別の発行先を使う場合は Inno Setup のプリプロセッサ定義 `PublishDir` で指定できます。
-
-```powershell
-dotnet publish samples/PcStatusMonitor -c Release -r win-x64 --self-contained true -o samples/PcStatusMonitor/bin/Release/net10.0/publish
-& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' samples/PcStatusMonitor/Installer/PcStatusMonitor.iss
-dotnet run --project tests/PcStatusChecks
-```
-
-`config/appsettings.example.json` を実行用の `appsettings.json` にコピーして設定すれば、タスクを使わずに1回だけ実行できます。設定したログフォルダに書き込めるアカウントで実行してください。
+`config/appsettings.example.json` を実行用の `appsettings.json` にコピーして編集すると、タスクを使わずに1回だけ動作確認できます。ログフォルダに書き込めるアカウントで実行します。自動チェックもリポジトリのルートから実行できます。
 
 ```powershell
 dotnet run --project samples/PcStatusMonitor -- --config "$env:ProgramData\mono-tec\PcStatusMonitor\config\appsettings.json"
+dotnet run --project tests/PcStatusChecks
 ```
 
-[検証記録](../../docs/verification/pc-status-monitor.md)
+## 検証実績
+
+2026年12月31日に、Host／Core／Plugins 構成での初回導入から KV-X シミュレータと VT-STUDIO での HMI 表示まで確認しました。タスクの1分周期実行で構造体メンバーへの書き込み、Windows 時刻の送信、PostgreSQL サービスと外付けストレージの監視、Heartbeat の更新を確認しました。 [検証記録](../../docs/verification/pc-status-monitor.md#2026-12-31-kv-x-シミュレータと-vt-studio-での結合試験)
