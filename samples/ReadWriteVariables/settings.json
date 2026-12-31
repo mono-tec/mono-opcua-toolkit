@@ -11,7 +11,7 @@
     "uPcStatusError": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusError",
     "bPcHeartbeat": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=bPcHeartbeat"
   },
-  "EnableWrites": true,
+  "EnableWrites": false,
   "UseBatchWrite": true,
   "TestValues": {
     "auPcDateTime": [

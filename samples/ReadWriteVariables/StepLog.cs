@@ -37,7 +37,7 @@ internal sealed class StepLog(TextWriter output)
 
     public void Status(string name, OpcUaStatus status, object? value = null)
     {
-        string formatted = value is ushort[] words ? "[" + string.Join(", ", words) + "]" : value?.ToString() ?? "—";
+        string formatted = value is ushort[] words ? "[" + string.Join(", ", words) + "]" : value is string[] strings ? $"String[{strings.Length}]" : value?.ToString() ?? "—";
         Line($"  {name}: {status} (0x{status.Code:X8}), value={formatted}");
     }
 }

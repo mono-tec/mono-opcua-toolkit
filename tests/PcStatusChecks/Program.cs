@@ -88,11 +88,36 @@ finally
     Directory.Delete(testLogs, recursive: true);
 }
 
-DateTimeField[] layout = LocalClockWords.Bind(["Hour", "Year", "Month", "Day", "Minute", "Second", "Millisecond", "MondayOne"]);
+DateTimeField[] layout = ClockLayout.Bind(["Hour", "Year", "Month", "Day", "Minute", "Second", "Millisecond", "MondayOne"]);
 ushort[] time = LocalClockWords.Encode(new DateTimeOffset(2026, 12, 27, 1, 2, 3, 456, TimeSpan.FromHours(9)), layout);
 Check(time.SequenceEqual(new ushort[] { 1, 2026, 12, 27, 2, 3, 456, 7 }), "local fields and configured order");
-Expect<ArgumentException>(() => LocalClockWords.Bind(["Year"]));
-Expect<ArgumentException>(() => LocalClockWords.Bind(["0", "Month", "Day", "Hour", "Minute", "Second", "Millisecond", "Zero"]));
+Expect<ArgumentException>(() => ClockLayout.Bind(["Year"]));
+Expect<ArgumentException>(() => ClockLayout.Bind(["0", "Month", "Day", "Hour", "Minute", "Second", "Millisecond", "Zero"]));
+
+var hostServices = new ServiceCollection();
+HostPlugins.Register(hostServices);
+hostServices.AddSingleton<IPcStatusProbe, FakeProbe>();
+using (var hostProvider = hostServices.BuildServiceProvider())
+{
+    var checks = hostProvider.GetServices<IPcStatusProbe>().Select(probe => probe.Type).ToArray();
+    Check(checks.SequenceEqual(["WindowsServiceMonitor", "DriveMonitor", "test"]), "Host registers built-in and custom probe plugins through DI");
+    var payload = await PcStatusPayload.CollectAsync(hostProvider.GetRequiredService<IPcTimePlugin>(),
+        hostProvider.GetRequiredService<IPcStatusPlugin>(), layout, [Item(15)], (_, _) => { }, default);
+    Check(payload.DateTime.Length == 8 && payload.Words == new StatusWords(0, 0x8000, 0),
+        "Run Once gathers the registered time and status plugins into one payload");
+}
+
+string mutexName = $"PcStatusChecks-{Guid.NewGuid():N}";
+using (var ownMutex = new Mutex(true, mutexName))
+{
+    int competing = -1;
+    var competitor = new Thread(() => competing = RunOnceMutex.Run(mutexName, () => 0, () => 3));
+    competitor.Start();
+    Check(competitor.Join(TimeSpan.FromSeconds(5)), "competing mutex check completes");
+    Check(competing == 3, "Run Once mutex rejects another thread while held");
+    ownMutex.ReleaseMutex();
+}
+Check(RunOnceMutex.Run(mutexName, () => 7, () => 3) == 7, "Run Once releases mutex for the next execution");
 
 if (OperatingSystem.IsWindows())
 {

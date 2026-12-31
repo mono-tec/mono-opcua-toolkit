@@ -16,7 +16,8 @@ internal sealed record Settings
         Array.AsReadOnly(new[] { DateTimeName, StatusName, EnableName, ErrorName, HeartbeatName });
 
     public required OpcUaConnectionOptions Connection { get; init; }
-    public required Dictionary<string, string> Nodes { get; init; }
+    public Dictionary<string, string>? Nodes { get; init; }
+    public MasterSettings? Master { get; init; }
     public bool EnableWrites { get; init; }
     public bool UseBatchWrite { get; init; } = true;
     public TestValues? TestValues { get; init; }
@@ -25,16 +26,36 @@ internal sealed record Settings
     {
         ArgumentNullException.ThrowIfNull(Connection);
         _ = Connection.Validate();
-        ArgumentNullException.ThrowIfNull(Nodes);
+        if (Nodes is null && Master is null)
+            throw new ArgumentException("Configure Nodes, Master, or both.");
 
-        if (Nodes.Count != Names.Count)
-            throw new ArgumentException("Nodes must contain the five test variables.");
-
-        // 名前空間インデックスを保存せず、別変数に同じノードを割り当てない。
         var resolved = new HashSet<ExpandedNodeId>();
-        foreach (string name in Names)
+        if (Nodes is { } pcNodes)
         {
-            if (!Nodes.TryGetValue(name, out string? node) || string.IsNullOrWhiteSpace(node))
+            ValidateNodes(pcNodes, Names, resolved);
+            if (EnableWrites && TestValues?.DateTime is not { Length: 8 })
+                throw new ArgumentException("Writes require all four PC TestValues, including eight UInt16 values.");
+        }
+
+        if (Master is { } master)
+        {
+            ValidateNodes(master.Nodes, MasterVerification.Names, resolved);
+            if (EnableWrites && master.EnableArrayWrite &&
+                (master.TestValues is not { Length: >= 1 and <= 1000 } ||
+                    master.TestValues.Any(value => value is not { Length: >= 1 and <= 5 } ||
+                        !value.All(char.IsAsciiLetterOrDigit))))
+                throw new ArgumentException("Master.TestValues requires 1–1000 values of 1–5 ASCII letters or digits.");
+        }
+    }
+
+    private static void ValidateNodes(Dictionary<string, string> nodes, IReadOnlyList<string> names,
+        HashSet<ExpandedNodeId> resolved)
+    {
+        if (nodes is null || nodes.Count != names.Count)
+            throw new ArgumentException("The node group must contain exactly the expected test variables.");
+        foreach (string name in names)
+        {
+            if (!nodes.TryGetValue(name, out string? node) || string.IsNullOrWhiteSpace(node))
                 throw new ArgumentException($"Missing node for {name}.");
 
             ExpandedNodeId parsed = ExpandedNodeId.Parse(node);
@@ -44,8 +65,7 @@ internal sealed record Settings
                 throw new ArgumentException($"Duplicate node identifier for {name}.");
         }
 
-        if (EnableWrites && TestValues?.DateTime is not { Length: 8 })
-            throw new ArgumentException("Writes require all four TestValues, including eight UInt16 values for auPcDateTime.");
+
     }
 }
 

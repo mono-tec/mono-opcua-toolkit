@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace PcStatusMonitor;
 
-internal enum ProbeState { Off, On, Error }
+public enum ProbeState { Off, On, Error }
 
-internal sealed record ProbeResult(ProbeState State, int? ErrorCode = null);
+public sealed record ProbeResult(ProbeState State, int? ErrorCode = null);
 
-internal sealed record MonitorItem([property: JsonRequired] string Type, [property: JsonRequired] int Bit,
+public sealed record MonitorItem([property: JsonRequired] string Type, [property: JsonRequired] int Bit,
     [property: JsonRequired] bool Enabled, [property: JsonRequired] JsonElement Settings);
 
-internal interface IPcStatusProbe
+public interface IPcStatusProbe
 {
     string Type { get; }
     Func<ProbeResult> Configure(JsonElement settings);
@@ -18,9 +18,9 @@ internal interface IPcStatusProbe
 
 internal sealed record MonitorPlan(int Bit, bool Enabled, Func<ProbeResult> Check);
 
-internal readonly record struct StatusWords(ushort Status, ushort Enable, ushort Error)
+public readonly record struct StatusWords(ushort Status, ushort Enable, ushort Error)
 {
-    public static async Task<StatusWords> MeasureAsync(IReadOnlyList<MonitorPlan> plans, Action<int, ProbeResult> report,
+    internal static async Task<StatusWords> MeasureAsync(IReadOnlyList<MonitorPlan> plans, Action<int, ProbeResult> report,
         TimeSpan itemTimeout, CancellationToken cancellationToken)
     {
         ushort status = 0, enable = 0, error = 0;

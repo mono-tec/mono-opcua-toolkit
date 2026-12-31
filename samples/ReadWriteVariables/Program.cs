@@ -15,10 +15,10 @@ if (args.Length > 1)
 Settings settings;
 try
 {
-    // デバッグ時は出力先の個人設定を読む。引数を指定した場合は指定ファイルを優先する。
+    // F5 uses the read-only structure sample. Personal settings are selected explicitly.
     string settingsPath = args.Length == 1
         ? Path.GetFullPath(args[0])
-        : Path.Combine(AppContext.BaseDirectory, "settings.json");
+        : Path.Combine(AppContext.BaseDirectory, "settings.structure.example.json");
     Console.WriteLine($"Settings file: {settingsPath}");
     await using var input = File.OpenRead(settingsPath);
     settings = await JsonSerializer.DeserializeAsync<Settings>(input, new JsonSerializerOptions

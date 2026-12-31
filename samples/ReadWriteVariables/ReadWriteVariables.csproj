@@ -11,6 +11,6 @@
     <InternalsVisibleTo Include="ReadWriteVariablesChecks" />
   </ItemGroup>
   <ItemGroup>
-    <None Update="settings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <None Update="settings.structure.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

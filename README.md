@@ -1,15 +1,18 @@
 # MonoTec.OpcUa.Client
 
-FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 共通ライブラリです。Phase 1 の初回構成では、接続確認に必要な処理を用意しています。
+FA システムで PC から OPC UA サーバーへ接続するための .NET 10 共通ライブラリと運用サンプルです。リポジトリルートの `MonoTec.OpcUa.Client.slnx` にライブラリ、Console、Blazor、検証プロジェクトを収録しています。
 
-- `src/MonoTec.OpcUa.Client` に共通の接続設定、SDK 登録、セッション開始・切断、Browse、単一 Read を収録。
-- `samples/BasicConnection` はセッションを開き、Objects 直下を一覧表示し、指定ノードを読み取り、セッションを閉じます。
-- [BrowseVariables: PLC 公開変数の NodeId 検索](samples/BrowseVariables/README.md)
-- [ReadWriteVariables: PLC 変数の Read／Write 検証](samples/ReadWriteVariables/README.md)
-- [PC Status Monitor: Windows 時刻・PC 状態の定期送信と導入手順](samples/PcStatusMonitor/README.md)
-- [MonoMaint OPC UA: Blazor 保守管理基盤、CSV マスタ取り込み、Windows サービス用 Installer](samples/MonoMaintOpcUa/README.md)
-- [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
-- [SDK 選定と検証結果](docs/verification/phase1.md)
+| 場所 | 内容 |
+|---|---|
+| `src/MonoTec.OpcUa.Client` | 接続設定、セッション、Browse、型付き Read／Write、証明書 |
+| [BasicConnection](samples/BasicConnection) | 接続・読み取り・切断の最小サンプル |
+| [BrowseVariables](samples/BrowseVariables/README.md) | PLC の構造体メンバー、属性、名前空間 URI 付き NodeId の取得 |
+| [ReadWriteVariables](samples/ReadWriteVariables/README.md) | 構造体と従来のグローバル変数の読み書き検証 |
+| [PC Status Monitor](samples/PcStatusMonitor/README.md) | Windows 時刻と PC 状態を送信する Run Once Host、Core、Plugins、タスク用 Installer |
+| [MonoMaint OPC UA](samples/MonoMaintOpcUa/README.md) | 複数マスタ対応 Blazor Host、CSV Plugin、Windows サービス用 Installer |
+| `tests/*Checks` | PLC なしで実行できる回帰テスト |
+
+[構造体移行・配布の検証手順と既知の課題](docs/verification/structured-release.md) · [PLC・HMI サンプル](https://github.com/mono-tec/mono-sample-keyence-opcua) · [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
 
 ## ビルドと設定チェック
 
@@ -17,11 +20,15 @@ FAシステムで PC から OPC UA サーバーへ接続するための .NET 10 
 
 ```powershell
 dotnet restore
-dotnet build --no-restore
-dotnet run --project tests/ConnectionOptionsChecks
+dotnet build -c Debug --no-restore
+dotnet build -c Release --no-restore
+Get-ChildItem tests -Directory -Filter '*Checks' | ForEach-Object {
+    dotnet run --project $_.FullName -c Release --no-build
+    if ($LASTEXITCODE -ne 0) { throw "Check failed: $($_.Name)" }
+}
 ```
 
-設定チェックは外部パッケージや PLC がなくても実行できます。
+パッケージの復元後は、回帰テストを PLC なしで実行できます。
 
 ## 共通ライブラリ API
 

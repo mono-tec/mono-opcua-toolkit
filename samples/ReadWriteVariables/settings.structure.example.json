@@ -1,0 +1,46 @@
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://localhost:4840",
+    "AllowUnencryptedLoopback": true,
+    "TimeoutSeconds": 30
+  },
+  "Nodes": {
+    "auPcDateTime": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.auDateTime",
+    "uPcStatus": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatus",
+    "uPcStatusEnable": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatusEnable",
+    "uPcStatusError": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.uStatusError",
+    "bPcHeartbeat": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stPcMonitor.bHeartbeat"
+  },
+  "EnableWrites": false,
+  "UseBatchWrite": true,
+  "TestValues": {
+    "auPcDateTime": [
+      2026,
+      12,
+      28,
+      12,
+      34,
+      56,
+      0,
+      0
+    ],
+    "uPcStatus": 1,
+    "uPcStatusEnable": 3,
+    "uPcStatusError": 0
+  },
+  "Master": {
+    "Nodes": {
+      "Values": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.asValues",
+      "Count": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.uCount",
+      "Request": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.bUpdateRequest",
+      "Complete": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.bUpdateComplete",
+      "Status": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.uUpdateStatus"
+    },
+    "EnableArrayWrite": false,
+    "TestValues": [
+      "ABCDE",
+      "FGHIJ",
+      "ABC01"
+    ]
+  }
+}
