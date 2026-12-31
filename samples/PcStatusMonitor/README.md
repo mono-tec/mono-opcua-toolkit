@@ -2,6 +2,12 @@
 
 Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.Client` で PLC に送信する Run Once アプリです。タスクスケジューラが1分ごとに起動します。時刻配列と状態3ワードの書き込みがすべて `Good` になったときだけ、PLC から読んだ `bPcHeartbeat` を反転します。詳しくは [設計仕様](../../docs/phase2-pc-status-monitor.md) を参照してください。
 
+## Visual Studio で起動する
+
+1. ソリューションを開き、Host の `PcStatusMonitor` をスタートアッププロジェクトに設定します。
+2. [設定例](config/appsettings.example.json) を検証用フォルダの `config/appsettings.json` にコピーし、接続先と監視対象を設定します。
+3. デバッグプロファイルのコマンドライン引数に `--config "C:\OpcUaTest\config\appsettings.json"` のように実際の絶対パスを指定し、F5 を押します。1回送信すると終了します。ログの保存先に書き込めるアカウントで実行してください。
+
 ## 必要なソフトウェア
 
 - Visual Studio 2026（Community 版でも可）または Visual Studio Code。 [.NET と Visual Studio の対応表](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#net-versions-and-visual-studio)
