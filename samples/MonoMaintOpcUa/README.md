@@ -7,6 +7,7 @@
 - Visual Studio 2026（Community 版でも可）または Visual Studio Code。Visual Studio には ASP.NET と Web 開発ワークロードを追加します。 [.NET と Visual Studio の対応表](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#net-versions-and-visual-studio)
 - .NET 10 SDK
 - Inno Setup 6
+- Windows のメモ帳と PowerShell（インストール済み設定の編集とサービスの操作に使用）
 - KV-STUDIO と VT-STUDIO（シミュレータを利用できる評価版でも可）
 
 ## インストール
@@ -54,11 +55,13 @@ Inno Setup で [Installer/MonoMaintOpcUa.iss](Installer/MonoMaintOpcUa.iss) を�
 
 ### Step 6. 設定ファイルを確認する
 
-管理者権限で `C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json` を開きます。`Connection` で OPC UA 接続先とセキュリティ・認証を設定し、`Plugins:MasterImport:Masters` で対象マスタ、CSV 入力形式、列のマッピング、PLC 転送先を設定します。複数マスタにする場合は [マスタの定義と追加](#マスタの定義と追加) に従って定義を追加してください。
+Installer は初回に `C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json` を作成します。ファイルがすでにある場合は、更新インストールでも既存の内容を保持します。PLC を構造体化したときや接続条件を変えたときは、使用中の項目を手作業で変更します。
 
-標準設定は [サンプルの PLC 構造体メンバー](#サンプルの-plc-構造体メンバー) を使用します。既存設定を移行する場合は、現在のファイルを控え、対象マスタの配列とハンドシェイクの5つの NodeId を実際に公開されている値へ変更します。 [旧形式の設定と移行方法](#nodeid-と既存設定)
-
-設定を保存したら、管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行します。サービス管理画面からの再起動も可能です。起動したら、ログの `Application settings` で読み込まれたファイルを確認します。 [サービスと Web ポート](#サービスと-web-ポート)
+1. スタートメニューで「メモ帳」を検索し、右クリックして **管理者として実行**します。**ファイル → 開く**で上記の `appsettings.json` を指定します。ファイルが一覧に出ない場合は「すべてのファイル」を選びます。編集前に元のファイルをバックアップします。
+2. `Connection` で OPC UA 接続先とセキュリティ・認証を設定し、`Plugins:MasterImport:Masters` でマスタ、CSV 入力形式、列のマッピング、PLC 転送先を指定します。複数マスタの追加方法も確認できます。 [マスタの定義と追加](#マスタの定義と追加)
+3. 旧グローバル変数から移行する場合は、対象マスタの配列とハンドシェイクの5つの NodeId を、BrowseVariables で確認した構造体メンバーの値に変更します。 [標準の構造体メンバー](#サンプルの-plc-構造体メンバー) · [旧形式の設定と移行方法](#nodeid-と既存設定)
+4. **名前を付けて保存**で文字コードを **UTF-8** にし、元の `appsettings.json` に保存します。必要ならファイルの種類を「すべてのファイル」にし、拡張子が `.json` になっていることを確認します。
+5. 管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行します。サービス管理画面からの再起動も可能です。起動ログの `Application settings` で読み込まれたファイルを確認します。 [サービスと Web ポート](#サービスと-web-ポート)
 
 ### Step 7. PLC・HMI と動作を確認する
 
@@ -364,9 +367,15 @@ $log = Get-ChildItem "$env:ProgramData\mono-tec\MonoMaintOpcUa\logs" -Filter 'mo
 if ($log) { Get-Content -LiteralPath $log.FullName -Tail 100 }
 ~~~
 
-起動ログに `loading the application settings` と `JsonReaderException` があり、`DisplayName` や `Description` が文字化けしている場合は、既存の設定ファイルを控えてから、エディターで開いて壊れた項目を修正し、ファイル全体を UTF-8 で保存します。標準の値は `"DisplayName": "Sample Master"` と `"Description": "Transfer values to the PLC in No order."` です。保存後にサービスを再起動します。
-
 起動時のファイルログがない場合は、イベント ビューアーの「Windows ログ → アプリケーション」で `MonoMaintOpcUa` を確認します。サービス開始の切り分けは [サービス開始エラー 1053](#サービス開始エラー-1053-の切り分け) を参照してください。
+
+### 設定 JSON の文字化けでサービスが停止する場合
+
+旧 Installer では新規設定を生成する際、UTF-8 のテンプレートを `LoadStringFromFile` で `AnsiString` に読み、`String` に変換して置換し、`SaveStringToFile` で ANSI に戻していました。環境のコードページを経由すると、日本語の `DisplayName` や `Description` と閉じる引用符が壊れ、起動ログに `loading the application settings` と `JsonReaderException` が記録される場合がありました。この症状ではサービスの開始要求後に設定の読み込みで停止します。[Issue #17 の開始要求タイムアウト 1053](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) とは別の事象です。
+
+修正版は `LoadStringsFromFile` と `SaveStringsToUTF8File` を使い、置換前後の文字コードを UTF-8 に揃えています。標準の表示名は `Sample Master`、説明は `Transfer values to the PLC in No order.` です。独自の表示名や説明には日本語も使えます。JSON の編集・保存時は UTF-8 を明示し、文字化けが発生したファイルは、保存形式を変えるだけで元の文字や引用符が戻らないため、該当箇所も修正します。
+
+すでに壊れた設定は、修正版で更新インストールしても保持されます。[Step 6 の手順](#step-6-設定ファイルを確認する) でバックアップを取り、壊れた値と引用符を修正してからサービスを再起動してください。 [再現結果と検証項目](../../docs/verification/structured-release.md#installer-による-json-設定生成と-utf-8)
 
 ## 結合検証チェックリスト
 
