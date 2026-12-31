@@ -41,3 +41,14 @@ Windows x64、.NET SDK `10.0.400`、OPC Foundation UA .NET Client `2.0.4` を使
 `RegisterTask` 呼び出しでセットアップが停止した報告を受け、既存の Windows 管理サンプルと同様に UTF-16LE の XML を `schtasks /Create /XML` で取り込むよう変更した。`schtasks` の出力はセットアップログに残る。
 
 ソリューションのビルド（警告・エラー0件）、オフライン確認4本、Windows x64 自己完結の発行、インストーラのコンパイルが成功。ウィザードの既定ログ先、カスタムの日本語パス、保持日数の範囲を検証用セットアップで確認した。Inno Setup が生成した UTF-16LE のタスク XML は Windows の `TASK_VALIDATE_ONLY` を通過した。対象端末での登録・起動・解除は確認待ち。
+
+## 2026-12-31 KV-X シミュレータと VT-STUDIO での結合試験
+
+| 確認 | 結果 |
+| --- | --- |
+| 初回導入と正常送信 | Host／Core／Plugins 構成の PcStatusMonitor をインストールし、タスクの1分周期実行で構造体メンバーへの OPC UA 送信を確認 |
+| HMI 表示 | PC通信状態は「正常」。Windows 時刻、PostgreSQL の稼働、外付けストレージの接続を表示し、Status／Enable／Error は 3／3／0。正常送信後の Heartbeat 更新を確認 |
+| 部分書き込み失敗 | DateTime の NodeId だけを無効化。DateTime は `BadNodeIdUnknown`、状態3項目は `Good`。PC 側は送信失敗として扱い、Heartbeat の更新処理に進まず切断 |
+| 通信タイムアウト | 定期送信停止後に HMI が「異常」に変化し、監視状態は「不明」。PLC の確定済み状態3ワードは0になり、PC最終受信時刻は保持。HMI のタイムアウト設定表示は180秒 |
+
+Heartbeat 両エッジの受信完了パルスの1スキャン単位の確認は省略。部分書き込み失敗時の PLC 側の確定済みデータと Heartbeat の保持、180秒の実測、送信再開後の復旧は未確認。 [Issue #10](https://github.com/mono-tec/mono-lib-opcua-client/issues/10)
