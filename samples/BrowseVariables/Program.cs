@@ -60,48 +60,51 @@ try
     await using var session = await MeasureAsync("Connect", () => client.ConnectAsync());
 
     bool closed = false;
-    bool foundAll;
+    bool browseSucceeded;
     try
     {
         Task<IReadOnlyList<OpcUaDiscoveredNode>> Browse(string nodeId) =>
             MeasureAsync($"Browse {nodeId}", () => session.BrowseNodesAsync(nodeId));
 
-        string plcNodeId = settings.PlcNodeId ??
-            (await Discovery.FindPlcAsync(ObjectIds.ObjectsFolder.ToString(), settings.PlcBrowseName, Browse)).NamespaceUriNodeId;
+        string plcNodeId = settings.PlcNodeId is { } configured
+            ? ExpandedNodeId.Parse(configured).ToString()
+            : (await Discovery.FindPlcAsync(ObjectIds.ObjectsFolder.ToString(), settings.PlcBrowseName, Browse)).NamespaceUriNodeId;
         Console.WriteLine($"PLC: {plcNodeId}");
-        var result = await Discovery.ExploreAsync(plcNodeId, settings.MaxDepth, settings.MaxBrowseNodes, Browse);
+        var result = await Discovery.ExploreAsync(plcNodeId, settings.MaxDepth, settings.MaxBrowseNodes,
+            settings.ExpandArrayElements,
+            (nodeId, limit) => MeasureAsync($"Browse {nodeId}", () => session.BrowseNodesLimitedAsync(nodeId, limit)),
+            nodeId => MeasureAsync($"Read attributes {nodeId}", () => session.ReadVariableAttributesAsync(nodeId)));
 
         foreach (FoundVariable found in result.Variables)
-        {
-            var node = found.Node;
-            Console.WriteLine($"Variable: {node.BrowseName} (path: {found.Path}, display: {node.DisplayName})");
-            Console.WriteLine($"  NodeId: {node.NodeId}");
-            Console.WriteLine($"  Namespace URI NodeId: {node.NamespaceUriNodeId}");
-            var meta = await MeasureAsync($"Read metadata {node.BrowseName}",
-                () => session.ReadVariableMetadataAsync(node.NamespaceUriNodeId));
-            Console.WriteLine($"  DataType: {meta.DataType ?? "unknown"} ({meta.DataTypeStatus})");
-            string rank = meta.ValueRank is -1 ? "scalar (-1)" : meta.ValueRank?.ToString() ?? "unknown";
-            string sizes = meta.ArrayDimensions is { } dims ? $"[{string.Join(", ", dims)}]" : "unspecified";
-            Console.WriteLine($"  ValueRank: {rank} ({meta.ValueRankStatus})");
-            Console.WriteLine($"  ArrayDimensions: {sizes} ({meta.ArrayDimensionsStatus})");
-        }
+            VariableOutput.Write(Console.Out, found);
 
-        // 読み書きサンプルへ転記する5件は、一意に見つかった場合だけ出力する。
+        if (result.DepthLimited)
+            Console.Error.WriteLine("Browse incomplete: MaxDepth reached.");
+        if (result.NodeLimited)
+            Console.Error.WriteLine("Browse incomplete: MaxBrowseNodes or its remaining reference budget reached.");
+        foreach (string issue in result.Issues)
+            Console.Error.WriteLine($"Browse incomplete: {issue}");
+
+        // Retain the legacy JSON mapping when every old target is unambiguous.
         string[] targets = ["auPcDateTime", "uPcStatus", "uPcStatusEnable", "uPcStatusError", "bPcHeartbeat"];
         var mapping = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string name in targets)
+        bool hasLegacyTargets = result.Variables.Any(v => targets.Contains(v.Node.BrowseName));
+        if (!result.Incomplete && hasLegacyTargets)
         {
-            var matches = result.Variables.Where(v => v.Node.BrowseName == name).ToArray();
-            if (matches.Length == 1)
-                mapping.Add(name, matches[0].Node.NamespaceUriNodeId);
-            else
-                Console.Error.WriteLine($"Expected one node for {name}; found {matches.Length}.");
+            foreach (string name in targets)
+            {
+                var matches = result.Variables.Where(v => v.Node.BrowseName == name).ToArray();
+                if (matches.Length == 1)
+                    mapping.Add(name, matches[0].Node.NamespaceUriNodeId);
+                else
+                    Console.Error.WriteLine($"Legacy mapping: expected one node for {name}; found {matches.Length}.");
+            }
         }
-        if (result.Limited)
-            Console.Error.WriteLine("Browse limit reached. Increase MaxDepth or MaxBrowseNodes to verify uniqueness.");
 
-        foundAll = mapping.Count == targets.Length && !result.Limited;
-        if (foundAll)
+        browseSucceeded = result.Variables.Count > 0 && !result.Incomplete;
+        if (result.Variables.Count == 0)
+            Console.Error.WriteLine("No Variable nodes were found.");
+        if (mapping.Count == targets.Length)
         {
             Console.WriteLine("ReadWriteVariables Nodes:");
             Console.WriteLine(JsonSerializer.Serialize(new { Nodes = mapping }, new JsonSerializerOptions { WriteIndented = true }));
@@ -122,7 +125,7 @@ try
             Console.Error.WriteLine("Session close did not complete.");
         }
     }
-    return foundAll && closed ? 0 : 1;
+    return browseSucceeded && closed ? 0 : 1;
 }
 catch (Exception ex) when (ex is OpcUaOperationException or InvalidOperationException or ArgumentException or
     OperationCanceledException or TimeoutException or IOException or UnauthorizedAccessException or ServiceResultException)
@@ -159,6 +162,7 @@ internal sealed record BrowseSettings
     public required OpcUaConnectionOptions Connection { get; init; }
     public string PlcBrowseName { get; init; } = "PLC";
     public string? PlcNodeId { get; init; }
-    public int MaxDepth { get; init; } = 8;
-    public int MaxBrowseNodes { get; init; } = 500;
+    public int MaxDepth { get; init; } = 10;
+    public int MaxBrowseNodes { get; init; } = 5000;
+    public bool ExpandArrayElements { get; init; }
 }
