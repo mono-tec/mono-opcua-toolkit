@@ -125,6 +125,22 @@ PLC を構造体化した場合も、[BrowseVariables](../BrowseVariables/README
 
 `Masters` がない既存設定は、直下の `ValuesNodeId`、`CountNodeId`、`RequestNodeId`、`CompleteNodeId`、`StatusNodeId` と既存のタイムアウト・ポーリング設定を持つ単一のサンプルとして読み込まれます。複数マスタへ移行するときは設定のバックアップを取り、設定例の `Masters` を追加し、現在の NodeId と時間設定を最初の定義の `OpcUa` に転記してから次の定義を追加してください。 `PreviewRowLimit` の場所は同じです。 `Masters` がある場合は新形式が使用され、空配列の場合は選択できるマスタがなくなります。無効なマスタ定義は起動ログで確認してください。
 
+#### 旧形式のまま構造体へ移行する場合
+
+`Plugins:MasterImport` の直下に `ValuesNodeId` などがあり、`Masters` がない場合は、設定ファイルを控えたうえで次の5項目の値を差し替えます。サンプル PLC と異なる場合は BrowseVariables で取得した NodeId を指定します。
+
+~~~json
+{
+  "ValuesNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.asValues",
+  "CountNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.uCount",
+  "RequestNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.bUpdateRequest",
+  "CompleteNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.bUpdateComplete",
+  "StatusNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.uUpdateStatus"
+}
+~~~
+
+`PreviewRowLimit`、`TimeoutSeconds`、`PollIntervalMilliseconds`、`Connection` などの使用中の値は保持します。編集するファイルは起動ログの `Application settings` で確認します。既定では Windows サービスが `%ProgramData%\mono-tec\MonoMaintOpcUa\config\appsettings.json`、Visual Studio からの起動が `%LOCALAPPDATA%\mono-tec\MonoMaintOpcUa\config\appsettings.json` を使用します。保存後にサービスまたは開発用 Host を再起動します。
+
 ### サンプルの PLC 構造体メンバー
 
 サンプルの NodeId は名前空間 URI `urn:KEYENCE:PLC:OpcUaServer` を使います。次のキーは選択したマスタの `OpcUa` 以下を指します。
