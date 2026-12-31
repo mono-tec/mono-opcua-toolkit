@@ -6,7 +6,7 @@ Windows PC、PLC、HMI を組み合わせて時刻・設備状態・マスタデ
 
 PC Status Monitor はタスクスケジューラから起動し、Windows の時刻と監視状態を送ります。MonoMaint OPC UA はブラウザで受け付けた CSV を検証し、選択したマスタを転送します。両アプリが同じクライアントライブラリから PLC の構造体メンバーにアクセスし、PLC が確定した状態を HMI に表示します。PLC・HMI のプロジェクトは別リポジトリから取得できます。 [PLC・HMI サンプル](https://github.com/mono-tec/mono-sample-keyence-opcua)
 
-検証用 PC では Windows、.NET 10 SDK、Visual Studio 2026 または VS Code を使用します。Installer 作成には Inno Setup 6、PLC・HMI 検証には KV STUDIO と VT STUDIO を使用します。Visual Studio からは [MonoTec.OpcUa.Client.slnx](MonoTec.OpcUa.Client.slnx) を開きます。
+検証用 PC では Windows、.NET 10 SDK、Visual Studio 2026 または VS Code を使用します。Installer 作成には Inno Setup 6、PLC・HMI 検証には KV STUDIO と VT STUDIO を使用します。Visual Studio からは [MonoTecOpcUaToolkit.slnx](MonoTecOpcUaToolkit.slnx) を開きます。この README は、ソリューション エクスプローラーの「ソリューション項目」からも開けます。
 
 ## サンプルを選ぶ
 
@@ -80,7 +80,7 @@ Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合は�
 
 ### Visual Studio で引数なしでデバッグ実行
 
-1. `MonoTec.OpcUa.Client.slnx` を開き、`BasicConnection` をスタートアップ プロジェクトに設定します。
+1. `MonoTecOpcUaToolkit.slnx` を開き、`BasicConnection` をスタートアップ プロジェクトに設定します。
 2. 同じ PC の承認済みシミュレータでは、同梱の `samples/BasicConnection/settings.json` を使います。
 3. デバッグ プロファイルのコマンドライン引数を空欄にして F5 で起動します。ビルド時に `settings.json` が出力先にコピーされ、コンソールに読み込み先が表示されます。
 

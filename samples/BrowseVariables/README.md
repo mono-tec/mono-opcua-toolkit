@@ -5,7 +5,7 @@ KV-X500 シミュレータや OPC UA 対応 PLC の公開ノードを読み取�
 ## Visual Studio または CLI で実行する
 
 1. KV-X500 シミュレータを起動し、OPC UA が `opc.tcp://localhost:4840` で利用できることを確認します。同梱設定は、同じ PC の承認済み検証環境で匿名の非暗号化接続を使います。
-2. リポジトリの `MonoTec.OpcUa.Client.slnx` を開き、`BrowseVariables` をスタートアッププロジェクトに指定して F5 を押します。プロジェクトの `settings.example.json` を同じフォルダに `settings.json` としてコピーすると、ビルド出力にコピーされ、F5 ではそちらが優先されます。個人設定は Git と発行物の対象外です。
+2. リポジトリの `MonoTecOpcUaToolkit.slnx` を開き、`BrowseVariables` をスタートアッププロジェクトに指定して F5 を押します。プロジェクトの `settings.example.json` を同じフォルダに `settings.json` としてコピーすると、ビルド出力にコピーされ、F5 ではそちらが優先されます。個人設定は Git と発行物の対象外です。
 3. `BrowsePath` で対象メンバーを探し、`ExpandedNodeId` に表示された値を控えます。実際に公開された構造体名・階層・NodeId と、接続ユーザーの権限を確認できます。
 
 設定ファイルを引数で指定する場合は、リポジトリのルートから実行します。

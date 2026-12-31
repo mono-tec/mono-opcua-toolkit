@@ -25,13 +25,13 @@
 - PC Status Monitor と Blazor の永続データは、それぞれ `%ProgramData%\mono-tec\PcStatusMonitor` と `%ProgramData%\mono-tec\MonoMaintOpcUa` にあります。設定・日別ログ・PKI の場所とサービスの操作手順は各 README に記載しています。
 - 上書きインストールでは既存設定を保持します。構造体への移行は、ノードを確認した後に運用設定を編集する手順です。
 - 同一 PC の隔離されたシミュレータと実機接続では [セキュリティ設定](../../README.md#セキュリティとユーザー認証) を使い分けます。認証情報、秘密鍵、実行ログは公開リポジトリに含めません。
-- Windows サービス起動の 1053 には Windows 起動時の100ms待機を適用済みです。原因と暫定対策の削除条件は [Issue #17](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) で管理しています。
+- Windows サービス起動の 1053 には Windows 起動時の100ms待機を適用済みです。原因と暫定対策の削除条件は [Issue #17](https://github.com/mono-tec/mono-opcua-toolkit/issues/17) で管理しています。
 
 ## Installer による JSON 設定生成と UTF-8
 
 ### MonoMaint OPC UA で発生した起動異常
 
-Windows サービスとして起動した直後、ProgramData の `appsettings.json` の読み込みで `InvalidDataException/JsonReaderException (0x80131500)` が発生した。Installer は開始コマンド成功後の監視でサービスの停止を検出した。原因は旧 `WriteInitialSettings` の `LoadStringFromFile`、`AnsiString` と `String` の暗黙のコードページ変換、`SaveStringToFile` の組み合わせ。日本語を含むマスタの説明付近で引用符が壊れ、発行済み EXE が設定読み込み段階で終了コード 1 を返すことを隔離環境で再現した。構造体対応の前後のテンプレート双方で再現した。Windows サービスが開始要求に応答できない [Issue #17](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) の 1053 は別途調査する。
+Windows サービスとして起動した直後、ProgramData の `appsettings.json` の読み込みで `InvalidDataException/JsonReaderException (0x80131500)` が発生した。Installer は開始コマンド成功後の監視でサービスの停止を検出した。原因は旧 `WriteInitialSettings` の `LoadStringFromFile`、`AnsiString` と `String` の暗黙のコードページ変換、`SaveStringToFile` の組み合わせ。日本語を含むマスタの説明付近で引用符が壊れ、発行済み EXE が設定読み込み段階で終了コード 1 を返すことを隔離環境で再現した。構造体対応の前後のテンプレート双方で再現した。Windows サービスが開始要求に応答できない [Issue #17](https://github.com/mono-tec/mono-opcua-toolkit/issues/17) の 1053 は別途調査する。
 
 修正版は UTF-8 を読める `LoadStringsFromFile` と UTF-8 を書き込む `SaveStringsToUTF8File` を使用する。標準の表示名と説明は ASCII の英語に統一した。日本語の設定を扱う場合も、読み書きの両方で UTF-8 を明示する。ウィザード以外の設定更新ツールを用意する場合も、UTF-8 で JSON を解析・保存し、変更対象以外の設定が保持されることを確認する。
 
