@@ -55,6 +55,8 @@ Read は SDK 表現の値と項目の `OpcUaStatus`、取得できた場合は�
 
 認証とセキュリティの項目を省略した既存設定では、`SignAndEncrypt / Basic256Sha256 / Anonymous` を使います。従来の `AllowUnencryptedLoopback: true` は同一 PC の匿名検証用として使えます。`AddMonoTecOpcUaClient` にエンドポイント診断用コールバックを渡すと、探索したエンドポイントの設定だけを記録できます。指定されたモード・ポリシー・認証方式に一致する場合に接続します。
 
+運用サンプルでは、ローカルシミュレータと KV-8000 実機で接続設定を切り替えます。実機で確認した設定、初回の証明書登録、アプリごとの保存先は各 README を参照してください。 [PcStatusMonitor](samples/PcStatusMonitor/README.md#opc-ua-の接続設定) · [MonoMaint OPC UA](samples/MonoMaintOpcUa/README.md#opc-ua-接続設定)
+
 ## 接続確認
 
 ### Visual Studio で引数なしでデバッグ実行

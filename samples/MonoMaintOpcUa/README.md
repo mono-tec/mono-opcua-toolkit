@@ -43,7 +43,7 @@ Inno Setup で [Installer/MonoMaintOpcUa.iss](Installer/MonoMaintOpcUa.iss) を�
 | OPC UA 接続先 | `opc.tcp://localhost:4840` |
 | ログ保持日数 | 30日 |
 
-[Network options](#network-options) で、ローカルシミュレータの非暗号化 OPC UA 接続や、必要な場合の LAN への Web 公開を選びます。実機向けのユーザー名・パスワード、証明書の信頼設定は Step 6 で構成します。 [シミュレータ・実機の接続設定例](#opc-ua-接続設定)
+[Network options](#network-options) で、ローカルシミュレータの非暗号化 OPC UA 接続や、必要な場合の LAN への Web 公開を選びます。実機向けのユーザー名・パスワードは Step 6、証明書の信頼設定は [実機への初回接続手順](#kv-8000-実機への初回接続) を参照してください。 [シミュレータ・実機の接続設定例](#opc-ua-接続設定)
 
 ### Step 4. Windows サービスの登録を確認する
 
@@ -181,19 +181,29 @@ KV-STUDIO 側では、現在シミュレータで実行しているプロジェ�
 
 ## OPC UA 接続設定
 
-| Connection の項目 | 同一 PC のシミュレータ | 実機 |
+管理者権限で `C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json` を開き、`Connection` を確認します。Windows サービスの PKI は `C:\ProgramData\mono-tec\MonoMaintOpcUa\pki` です。Visual Studio から起動する場合は、設定と PKI が `%LOCALAPPDATA%\mono-tec\MonoMaintOpcUa` 配下にあります。
+
+| `Connection` のキー | 同一 PC のシミュレータ | KV-8000 実機向けの例 |
 |---|---|---|
-| EndpointUrl | opc.tcp://localhost:4840 | 実機の OPC UA URL |
-| TimeoutSeconds | 15 | 通信環境に合わせて設定 |
-| SecurityMode | None | SignAndEncrypt |
-| SecurityPolicy | None | Basic256Sha256 |
-| AuthenticationMode | Anonymous | UserName |
-| AllowUnencryptedLoopback | true | false |
-| UserName、Password | 省略 | PLC に登録した値をローカル設定に入力 |
+| `EndpointUrl` | `opc.tcp://localhost:4840` | `opc.tcp://<PLC_IP>:4840` |
+| `TimeoutSeconds` | `15` | `15` |
+| `SecurityMode` | `None` | `SignAndEncrypt` |
+| `SecurityPolicy` | `None` | `Basic256Sha256` |
+| `AuthenticationMode` | `Anonymous` | `UserName` |
+| `UserName` | 省略 | `<PLC_USERNAME>` |
+| `Password` | 省略 | `<PLC_PASSWORD>` |
+| `AllowUnencryptedLoopback` | `true` | `false` |
 
-シミュレータでは暗号化やユーザー認証が使えない場合があります。暗号化なし・匿名認証は同一 PC のシミュレータ専用です。設定と一致するエンドポイントに接続し、暗号化なしへのフォールバックは行いません。公開エンドポイントのモード、ポリシー、認証方式は診断ログで確認できます。起動ログには、読み込んだ設定ファイルと有効な接続モード・ポリシー・認証方式が表示されます。`None` でも SDK のクライアント初期化でローカルの証明書ストアを準備する場合があります。証明書の準備は、暗号化された接続を選択したことを示すものではありません。
+実機欄は PcStatusMonitor で接続を確認した組み合わせです。IP アドレスと認証情報は導入先に合わせて置き換えてください。検証用アカウントは検証環境に限ります。暗号化なし・匿名認証は隔離された同一 PC 上のシミュレータで使います。設定と一致するエンドポイントに接続し、暗号化なしへの自動切替は行いません。`None` でも SDK がローカルの証明書ストアを準備する場合があります。 [PcStatusMonitor の設定 JSON と接続エラーの対処](../PcStatusMonitor/README.md#opc-ua-の接続設定)
 
-実機では pki 配下のクライアント公開証明書を PLC で信頼し、PLC のサーバー公開証明書は指紋を照合してから共通 OPC UA Client の信頼済みピアストアへ登録します。クライアント証明書は共通ライブラリが生成・再利用します。パスワード、秘密鍵、実行ログは Git に登録しないでください。
+### KV-8000 実機への初回接続
+
+1. PLC に暗号化とユーザー認証を設定します。Installer のウィザードでは接続先を指定し、ユーザー名・パスワードは上記の `appsettings.json` に設定します。設定後に管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行し、起動ログの `Application settings` で設定パスを確認します。 [KV-8000 実機の設定](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定)
+2. 検証用マスタで PLC 転送を実行し、`monomaint-YYYYMMDD.log` の `OPC UA discovered endpoint` と転送結果を確認します。証明書が未信頼なら、Blazor 側の `pki\rejected\certs` を確認します。
+3. 別経路で対象 PLC の証明書の拇印を確認し、一致した公開証明書だけを Blazor の `pki\trusted\certs` にコピーします。PLC 側にクライアント証明書を手動で登録する場合は、Blazor の `pki\certs` から該当する公開 `.der` を使用します。PcStatusMonitor と Blazor の信頼ストアは別々です。
+4. サービスを再起動してから検証用 CSV を再転送し、結果を確認します。サービスが実行中であることと、PLC への接続・転送結果はそれぞれ確認します。 [結合検証チェックリスト](#結合検証チェックリスト)
+
+証明書のバックアップ・復元、PLC や PC の交換、更新、有効期限の確認は [証明書の保守運用](../../plc/Keyence/KV8000/README.md#証明書の保守運用) を参照してください。Blazor から KV-8000 実機への接続・転送は導入先での確認項目です。
 
 ## インストール後の運用
 
@@ -352,7 +362,7 @@ Windows サービスのログは既定の `%ProgramData%\mono-tec\MonoMaintOpcUa
 | 現象 | 確認箇所 |
 |---|---|
 | ブラウザからアクセスできない | サービスの実行状態、`Web.Address`、`Web.Port`、ポート競合。既存導入では `web-port.json` の優先設定、LAN ではファイアウォールも確認 |
-| OPC UA に接続できない | PLC・シミュレータの稼働状態、`Connection.EndpointUrl`、暗号化・認証・証明書の設定 |
+| OPC UA に接続できない | PLC・シミュレータの稼働状態、`Connection.EndpointUrl`、暗号化・認証・証明書の設定。共通のエラーメッセージは [PcStatusMonitor の対処表](../PcStatusMonitor/README.md#opc-ua-接続時のメッセージ) を参照 |
 | CSV の取り込みに失敗する | 選択したマスタの `Csv` 定義とファイルの文字コード、ヘッダー、列数、入力値 |
 | PLC への転送に失敗する | 選択中のマスタの NodeId、Browse の `UserAccessLevel`、ログの OPC UA StatusCode |
 | マスタ更新が完了しない | PLC の更新要求・更新完了・更新状態と確定済みマスタ。再実行前に PLC が待機状態に戻っているか確認 |
