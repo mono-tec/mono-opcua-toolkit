@@ -364,6 +364,8 @@ $log = Get-ChildItem "$env:ProgramData\mono-tec\MonoMaintOpcUa\logs" -Filter 'mo
 if ($log) { Get-Content -LiteralPath $log.FullName -Tail 100 }
 ~~~
 
+起動ログに `loading the application settings` と `JsonReaderException` があり、`DisplayName` や `Description` が文字化けしている場合は、既存の設定ファイルを控えてから、エディターで開いて壊れた項目を修正し、ファイル全体を UTF-8 で保存します。標準の値は `"DisplayName": "Sample Master"` と `"Description": "Transfer values to the PLC in No order."` です。保存後にサービスを再起動します。
+
 起動時のファイルログがない場合は、イベント ビューアーの「Windows ログ → アプリケーション」で `MonoMaintOpcUa` を確認します。サービス開始の切り分けは [サービス開始エラー 1053](#サービス開始エラー-1053-の切り分け) を参照してください。
 
 ## 結合検証チェックリスト

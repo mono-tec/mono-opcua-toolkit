@@ -155,7 +155,7 @@ disabled["Id"] = "disabled";
 disabled["Enabled"] = false;
 masters.Add(disabled);
 MasterImportCatalog multiple = ReadCatalog(configured);
-Check(multiple.Masters.Select(master => master.DisplayName).SequenceEqual(["サンプルマスタ", "品目マスタ"]),
+Check(multiple.Masters.Select(master => master.DisplayName).SequenceEqual(["Sample Master", "品目マスタ"]),
     "catalog contains the two enabled dropdown choices");
 MasterDefinition sample = multiple.Masters[0];
 MasterDefinition product = multiple.Masters[1];
