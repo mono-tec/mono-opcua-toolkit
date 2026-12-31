@@ -194,16 +194,51 @@ KV-STUDIO 側では、現在シミュレータで実行しているプロジェ�
 | `Password` | 省略 | `<PLC_PASSWORD>` |
 | `AllowUnencryptedLoopback` | `true` | `false` |
 
-実機欄は PcStatusMonitor で接続を確認した組み合わせです。IP アドレスと認証情報は導入先に合わせて置き換えてください。検証用アカウントは検証環境に限ります。暗号化なし・匿名認証は隔離された同一 PC 上のシミュレータで使います。設定と一致するエンドポイントに接続し、暗号化なしへの自動切替は行いません。`None` でも SDK がローカルの証明書ストアを準備する場合があります。 [PcStatusMonitor の設定 JSON と接続エラーの対処](../PcStatusMonitor/README.md#opc-ua-の接続設定)
+実機欄は PcStatusMonitor と MonoMaint OPC UA で接続を確認した組み合わせです。IP アドレスと認証情報は導入先に合わせて置き換えてください。検証用アカウントは検証環境に限ります。暗号化なし・匿名認証は隔離された同一 PC 上のシミュレータで使います。設定と一致するエンドポイントに接続し、暗号化なしへの自動切替は行いません。`None` でも SDK がローカルの証明書ストアを準備する場合があります。 [PcStatusMonitor の設定 JSON と接続エラーの対処](../PcStatusMonitor/README.md#opc-ua-の接続設定)
 
 ### KV-8000 実機への初回接続
 
-1. PLC に暗号化とユーザー認証を設定します。Installer のウィザードでは接続先を指定し、ユーザー名・パスワードは上記の `appsettings.json` に設定します。設定後に管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行し、起動ログの `Application settings` で設定パスを確認します。 [KV-8000 実機の設定](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定)
-2. 検証用マスタで PLC 転送を実行し、`monomaint-YYYYMMDD.log` の `OPC UA discovered endpoint` と転送結果を確認します。証明書が未信頼なら、Blazor 側の `pki\rejected\certs` を確認します。
-3. 別経路で対象 PLC の証明書の拇印を確認し、一致した公開証明書だけを Blazor の `pki\trusted\certs` にコピーします。PLC 側にクライアント証明書を手動で登録する場合は、Blazor の `pki\certs` から該当する公開 `.der` を使用します。PcStatusMonitor と Blazor の信頼ストアは別々です。
-4. サービスを再起動してから検証用 CSV を再転送し、結果を確認します。サービスが実行中であることと、PLC への接続・転送結果はそれぞれ確認します。 [結合検証チェックリスト](#結合検証チェックリスト)
+1. PLC に暗号化とユーザー認証を設定します。Installer のウィザードでは接続先を指定し、ユーザー名・パスワードは上記の `appsettings.json` に設定します。管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行し、起動ログの `Application settings` で設定パスを確認します。 [KV-8000 実機の設定](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定)
+2. 検証用マスタで PLC 転送を実行し、`monomaint-YYYYMMDD.log` を確認します。初回接続では、PLC の証明書が信頼ストアに登録されていないと、次のエラーが出る場合があります。
 
-証明書のバックアップ・復元、PLC や PC の交換、更新、有効期限の確認は [証明書の保守運用](../../plc/Keyence/KV8000/README.md#証明書の保守運用) を参照してください。Blazor から KV-8000 実機への接続・転送は導入先での確認項目です。
+   ~~~text
+   BadCertificateUntrusted (0x801A0000)
+   Could not verify security on OpenSecureChannel response.
+   ~~~
+
+3. [サーバー証明書の登録手順](#サーバー証明書を1件だけ登録する) に従って対象 PLC の公開証明書を追加します。PLC がクライアント証明書の手動登録を求める場合は、Blazor の `pki\certs` にある該当する公開 `.der` を PLC に登録します。
+4. 管理者 PowerShell でサービスを再起動し、検証用 CSV を再転送します。転送完了、PLC の更新状態、HMI の件数を確認します。 [結合検証チェックリスト](#結合検証チェックリスト)
+
+### サーバー証明書を1件だけ登録する
+
+Windows サービスの PKI は `C:\ProgramData\mono-tec\MonoMaintOpcUa\pki` です。共通ライブラリは未信頼の証明書を自動で受け入れず、この PKI の下に拒否ストアと信頼済みピアストアを持ちます。
+
+| PKI の下のフォルダ | 用途 |
+|---|---|
+| `rejected\certs` | 接続時に拒否された PLC の公開証明書を確認する場所 |
+| `trusted\certs` | 照合して承認した PLC の公開証明書を追加する場所 |
+| `certs` | PLC 側の信頼登録に使用する Blazor の公開証明書 |
+| `private` | Blazor の秘密鍵。アクセスを制限して保管 |
+
+管理者 PowerShell で拒否された公開証明書を一覧表示します。日時を初回接続のログと突き合わせ、PLC 管理者など信頼できる別経路で確認した拇印と照合します。証明書の有効期限も確認してください。 [証明書の内容を確認する方法](https://learn.microsoft.com/ja-jp/windows-server/administration/windows-commands/certutil#-dump)
+
+~~~powershell
+$pki = Join-Path $env:ProgramData 'mono-tec\MonoMaintOpcUa\pki'
+$rejected = Join-Path $pki 'rejected\certs'
+Get-ChildItem -LiteralPath $rejected -File -Filter '*.der' |
+    Select-Object Name, LastWriteTime
+~~~
+
+対象 PLC の証明書だと確認できたら、次の例のファイル名をその1件の名前に置き換えて実行します。`trusted\certs` がすでにある場合は、そのフォルダに追加します。コピー先に同名ファイルがある場合はコマンドが停止します。既存ファイルの拇印を照合し、同じ証明書なら追加は不要です。 [上書きを拒否する .NET のファイルコピー](https://learn.microsoft.com/ja-jp/dotnet/api/system.io.file.copy)
+
+~~~powershell
+$fileName = 'verified-plc-server.der'
+$trusted = Join-Path $pki 'trusted\certs'
+[IO.Directory]::CreateDirectory($trusted) | Out-Null
+[IO.File]::Copy((Join-Path $rejected $fileName), (Join-Path $trusted $fileName))
+~~~
+
+`rejected` には他の接続先の証明書も残るため、登録対象は照合済みのファイルだけです。PcStatusMonitor の PKI は `C:\ProgramData\mono-tec\PcStatusMonitor\pki` にあり、同じ PLC でも両アプリでそれぞれ信頼登録します。 [証明書のバックアップ・復元](../../plc/Keyence/KV8000/README.md#pki-のバックアップと復元) · [証明書の保守運用](../../plc/Keyence/KV8000/README.md#証明書の保守運用)
 
 ## インストール後の運用
 
@@ -404,6 +439,10 @@ if ($log) { Get-Content -LiteralPath $log.FullName -Tail 100 }
 
 No. 6 では、PLC がカウントする `luMasterCount` と PC が通知した `stOpcUaReceive.stMasterImport.uCount` の NE 比較を PLC 側で確認します。PLC の結果が状態3でも、Blazor が更新要求を OFF にし、更新完了の OFF を待ってから失敗を表示することを確認します。
 
+### KV-8000 実機で確認した結果
+
+Windows サービスで起動し、`SignAndEncrypt / Basic256Sha256 / UserName` で接続できました。1,000件の CSV の読み込み、PLC への文字列配列転送、マスタ更新ハンドシェイクが正常に完了し、PLC の更新状態は `2` でした。HMI では `1000／1000件`、更新完了、先頭5件の値が正しいことを確認しました。 [実機検証記録](../../docs/verification/structured-release.md#2026-12-31-kv-8000-実機での-blazor-マスタ転送)
+
 ### 自動テストと運用試験
 
 ~~~powershell
@@ -411,6 +450,6 @@ dotnet build MonoTec.OpcUa.Client.slnx -c Release
 dotnet run --project tests/MasterImportChecks -c Release --no-build
 ~~~
 
-自動テストでは CSV の検証、マスタ別の転送先、7件・1,000件・件数縮小、書き込み失敗・件数の読み戻し不一致・PLC の状態3、タイムアウト、キャンセル、同時転送を確認します。構造体化した PLC・HMI を使う上のチェックリスト、実機の暗号化・認証、更新インストール・アンインストールは導入先で確認します。
+自動テストでは CSV の検証、マスタ別の転送先、7件・1,000件・件数縮小、書き込み失敗・件数の読み戻し不一致・PLC の状態3、タイムアウト、キャンセル、同時転送を確認します。結合検証チェックリストの残りの項目と、更新インストール・アンインストールは導入先で確認します。
 
 PR #22 の標準設定を使い、Release ビルド、自動チェック5組、Windows x64 発行、インストーラ生成を確認しました。開発用ビルドと発行済み EXE を隔離した設定フォルダで起動し、構造体 NodeId を含む初期設定の生成、CSV マスタ取り込み画面の HTTP 応答、既存設定を使った再起動でファイルが保持されることを確認しました。

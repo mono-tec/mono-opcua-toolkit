@@ -61,4 +61,4 @@ Heartbeat 両エッジの受信完了パルスの1スキャン単位の確認は
 | 初回接続 | Discovery 後に `Delivery failed: A task was canceled.`。PcStatusMonitor の `pki\rejected\certs` に PLC のサーバー公開証明書が保存されていた |
 | 信頼登録後 | 対象 PLC の証明書を確認し、PcStatusMonitor の `pki\trusted\certs` にコピーした後、暗号化とユーザー認証による接続に成功 |
 
-この記録の実機確認範囲は PcStatusMonitor の接続まで。構造体メンバーを指定した実機での読み書き、Heartbeat／HMI 反映、Blazor からのマスタ転送は別途確認する。`None / None / UserName` は意図しない変数更新を抑止する目的で将来検討する。現行の接続検証では `UserName` に `SignAndEncrypt` が必要。 [実機設定と証明書の保守](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定) · [Issue #15](https://github.com/mono-tec/mono-lib-opcua-client/issues/15)
+この記録の実機確認範囲は PcStatusMonitor の接続まで。PcStatusMonitor の実機読み書きと Heartbeat／HMI 反映は別途確認する。Blazor のマスタ転送結果は [実機検証記録](structured-release.md#2026-12-31-kv-8000-実機での-blazor-マスタ転送) を参照。`None / None / UserName` は意図しない変数更新を抑止する目的で将来検討する。現行の接続検証では `UserName` に `SignAndEncrypt` が必要。 [実機設定と証明書の保守](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定) · [Issue #15](https://github.com/mono-tec/mono-lib-opcua-client/issues/15)

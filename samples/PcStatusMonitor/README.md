@@ -157,7 +157,7 @@ KV-8000 では接続 URL とあわせて、セキュリティモード、ポリ�
 Installer が登録したタスクの PKI は `C:\ProgramData\mono-tec\PcStatusMonitor\pki` です。手動実行時は、`--config` で指定した設定ファイルを含むフォルダの親に `pki` ができます。ログの `Opening OPC UA session` で、今回の実行が使う PKI を確認できます。
 
 1. `mono-tec PcStatusMonitor` タスクを実行し、`OPC UA discovered endpoint` に `SignAndEncrypt | Basic256Sha256 | UserName` が表示されることを確認します。
-2. 接続が成立せず PLC の公開証明書が `pki\rejected\certs` に保存された場合は、有効期限を確認し、PLC 管理者など信頼できる別経路で入手した拇印（フィンガープリント）と照合します。対象 PLC の証明書と確認できたファイルだけを、管理者権限で同じ PKI の `trusted\certs` にコピーします。 [OPC Foundation の証明書登録手順](https://github.com/OPCFoundation/UA-.NETStandard/blob/master/docs/GettingStarted.md#b3-trust-each-application)
+2. 接続が成立せず PLC の公開証明書が `pki\rejected\certs` に保存された場合は、有効期限を確認し、PLC 管理者など信頼できる別経路で入手した拇印（フィンガープリント）と照合します。対象 PLC の証明書と確認できたファイルだけを、管理者権限で PcStatusMonitor の `pki\trusted\certs` に追加します。このとき既存のフォルダとファイルは保持します。Blazor は別の PKI を使用するので、同じ PLC に接続する場合もアプリごとに登録します。 [OPC Foundation の証明書登録手順](https://github.com/OPCFoundation/UA-.NETStandard/blob/master/docs/GettingStarted.md#b3-trust-each-application)
 3. PLC 側でもクライアント証明書を信頼する必要があります。手動登録時は PC の `pki\certs` にある該当の公開証明書（`.der`）を登録します。実機検証では PLC のクライアント証明書の自動信頼を使用しました。本番では対象クライアントを確認し、設備の信頼登録手順に従ってください。秘密鍵は PC の `pki\private` に保管します。
 4. タスクを再実行し、`OPC UA session opened` を確認します。Discovery のログは公開エンドポイントを取得できた段階で出力されます。
 
