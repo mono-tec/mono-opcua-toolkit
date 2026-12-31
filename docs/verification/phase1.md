@@ -14,7 +14,7 @@
 | --- | --- |
 | OS | Windows 11 26H2、ビルド 26300.10253 |
 | SDK | .NET 10.0.302 と 10.0.400 を確認。検証時の選択は 10.0.400 |
-| Git | 2.55.0.windows.3。ワークスペースの `mono-lib-opcua-client` でローカル初期化 |
+| Git | 2.55.0.windows.3。ワークスペースの `mono-opcua-toolkit` でローカル初期化 |
 | ライセンス | 元の `LICENSE` は作業環境に未提供 |
 | 設定チェック | `dotnet run --project tests/ConnectionOptionsChecks` で12件成功。IPv4／IPv6、パス、非ループバックの非暗号化指定、資格情報付き URL、ポート、タイムアウト等を確認 |
 | 全体ビルド | `dotnet build --tl:off` が NuGet 復元で失敗。 `api.nuget.org:443` へのソケットアクセスが拒否され `NU1301` が発生。SDK を参照する C# コードのコンパイルとコンソール実行は未確認 |
@@ -40,4 +40,4 @@
 | `uPcStatusError` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=uPcStatusError` | UInt16 |
 | `bPcHeartbeat` | `nsu=urn:KEYENCE:PLC:OpcUaServer;s=bPcHeartbeat` | Boolean |
 
-単一／一括 Write、読み戻し、Heartbeat による PLC 側受信確定は検証待ちです。PC Status Monitor の `DateTimeLayout` は添字順が確定するまで空欄です。 [PR #11](https://github.com/mono-tec/mono-lib-opcua-client/pull/11) · [Issue #1](https://github.com/mono-tec/mono-lib-opcua-client/issues/1) · [Issue #3](https://github.com/mono-tec/mono-lib-opcua-client/issues/3)
+単一／一括 Write、読み戻し、Heartbeat による PLC 側受信確定は検証待ちです。PC Status Monitor の `DateTimeLayout` は添字順が確定するまで空欄です。 [PR #11](https://github.com/mono-tec/mono-opcua-toolkit/pull/11) · [Issue #1](https://github.com/mono-tec/mono-opcua-toolkit/issues/1) · [Issue #3](https://github.com/mono-tec/mono-opcua-toolkit/issues/3)

@@ -19,7 +19,7 @@ Windows のローカル時刻と最大16項目の PC 状態を、`MonoTec.OpcUa.
 
 ### Step 1. ソリューションを開く
 
-Visual Studio でリポジトリ直下の `MonoTec.OpcUa.Client.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
+Visual Studio でリポジトリ直下の `MonoTecOpcUaToolkit.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
 
 ### Step 2. PcStatusMonitor を発行する
 

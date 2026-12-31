@@ -16,7 +16,7 @@
 
 ### Step 1. ソリューションを開く
 
-Visual Studio でリポジトリ直下の `MonoTec.OpcUa.Client.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
+Visual Studio でリポジトリ直下の `MonoTecOpcUaToolkit.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
 
 ### Step 2. MonoMaint.Host.OpcUa を発行する
 
@@ -88,7 +88,7 @@ Plugin を追加する場合は、Razor Class Library で画面と機能を実�
 
 ## Visual Studio で起動する
 
-1. .NET 10 SDK と ASP.NET／Web 開発ワークロードを備えた Visual Studio で、リポジトリルートの MonoTec.OpcUa.Client.slnx を開きます。
+1. .NET 10 SDK と ASP.NET／Web 開発ワークロードを備えた Visual Studio で、リポジトリルートの MonoTecOpcUaToolkit.slnx を開きます。
 2. NuGet パッケージを復元します。共通 OPC UA Client は同じソリューションのプロジェクトを参照します。
 3. MonoMaint.Host.OpcUa をスタートアップ プロジェクトに設定して F5 を押します。ブラウザで http://localhost:8080/ を開き、「CSV マスタ取り込み」を選択します。
 4. 開発用設定は %LOCALAPPDATA%\mono-tec\MonoMaintOpcUa\config\appsettings.json に初回生成されます。個別の検証環境を使う場合は --data-dir に絶対パスを指定してください。設定変更は Host 再起動後に反映されます。
@@ -297,7 +297,7 @@ Restart-Service MonoMaintOpcUa
 
 エラー 1053 は、サービスが Windows の開始要求に応答できなかったことを示します。エラー番号だけでは、実行パス、権限、設定、ポートのどこで失敗したかは特定できません。Setup が失敗した場合は、設定や証明書を保ったままログを確認し、原因を修正してから同じ Installer を再実行してください。サービス開始後のセットアップに失敗した場合の終了コードは `20` です。
 
-Windows ではサービス判定の前に 100ms 待機する暫定対策を入れています。Windows 上の Visual Studio からの起動にもこの待機が入ります。根本原因と暫定対策の削除条件は継続調査中です。[Issue #17](https://github.com/mono-tec/mono-lib-opcua-client/issues/17)
+Windows ではサービス判定の前に 100ms 待機する暫定対策を入れています。Windows 上の Visual Studio からの起動にもこの待機が入ります。根本原因と暫定対策の削除条件は継続調査中です。[Issue #17](https://github.com/mono-tec/mono-opcua-toolkit/issues/17)
 
 Application ログのソース `MonoMaintOpcUa` で、イベント ID 1000 はセッション 0 でのコンソール起動判定、1001 はサービス判定中の例外、1002 はサービスモードでの初期化開始、1003 はサービスホストまたはサービス制御処理の例外を示します。`Service control manager connected. Starting the web host.` が記録されていれば、サービス制御マネージャーとの接続後に Web ホストの初期化まで進んでいます。
 
@@ -418,7 +418,7 @@ if ($log) { Get-Content -LiteralPath $log.FullName -Tail 100 }
 
 ### 設定 JSON の文字化けでサービスが停止する場合
 
-旧 Installer では新規設定を生成する際、UTF-8 のテンプレートを `LoadStringFromFile` で `AnsiString` に読み、`String` に変換して置換し、`SaveStringToFile` で ANSI に戻していました。環境のコードページを経由すると、日本語の `DisplayName` や `Description` と閉じる引用符が壊れ、起動ログに `loading the application settings` と `JsonReaderException` が記録される場合がありました。この症状ではサービスの開始要求後に設定の読み込みで停止します。[Issue #17 の開始要求タイムアウト 1053](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) とは別の事象です。
+旧 Installer では新規設定を生成する際、UTF-8 のテンプレートを `LoadStringFromFile` で `AnsiString` に読み、`String` に変換して置換し、`SaveStringToFile` で ANSI に戻していました。環境のコードページを経由すると、日本語の `DisplayName` や `Description` と閉じる引用符が壊れ、起動ログに `loading the application settings` と `JsonReaderException` が記録される場合がありました。この症状ではサービスの開始要求後に設定の読み込みで停止します。[Issue #17 の開始要求タイムアウト 1053](https://github.com/mono-tec/mono-opcua-toolkit/issues/17) とは別の事象です。
 
 修正版は `LoadStringsFromFile` と `SaveStringsToUTF8File` を使い、置換前後の文字コードを UTF-8 に揃えています。標準の表示名は `Sample Master`、説明は `Transfer values to the PLC in No order.` です。独自の表示名や説明には日本語も使えます。JSON の編集・保存時は UTF-8 を明示し、文字化けが発生したファイルは、保存形式を変えるだけで元の文字や引用符が戻らないため、該当箇所も修正します。
 
@@ -448,7 +448,7 @@ Windows サービスで起動し、`SignAndEncrypt / Basic256Sha256 / UserName` 
 ### 自動テストと運用試験
 
 ~~~powershell
-dotnet build MonoTec.OpcUa.Client.slnx -c Release
+dotnet build MonoTecOpcUaToolkit.slnx -c Release
 dotnet run --project tests/MasterImportChecks -c Release --no-build
 ~~~
 

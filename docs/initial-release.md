@@ -17,10 +17,10 @@ KV-8000 実機では両アプリの暗号化・ユーザー認証接続を確認
 
 | Issue | 確認・調査を継続する項目 |
 | --- | --- |
-| [#5](https://github.com/mono-tec/mono-lib-opcua-client/issues/5) | PC Status Monitor の JSON 設定と起動時検証 |
-| [#6](https://github.com/mono-tec/mono-lib-opcua-client/issues/6) | ログ、終了コード、多重起動防止の運用検証 |
-| [#15](https://github.com/mono-tec/mono-lib-opcua-client/issues/15) | PLC 公開インターフェースと機器別の検証記録 |
-| [#17](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) | サービス起動エラー1053。100 ms の暫定対策で運用し、根本原因は初回リリースの範囲外で調査 |
-| [#26](https://github.com/mono-tec/mono-lib-opcua-client/issues/26)・[#27](https://github.com/mono-tec/mono-lib-opcua-client/issues/27) | リリース後の Backlog。Installer の既存設定引き継ぎと UTF-8 処理の共通化 |
+| [#5](https://github.com/mono-tec/mono-opcua-toolkit/issues/5) | PC Status Monitor の JSON 設定と起動時検証 |
+| [#6](https://github.com/mono-tec/mono-opcua-toolkit/issues/6) | ログ、終了コード、多重起動防止の運用検証 |
+| [#15](https://github.com/mono-tec/mono-opcua-toolkit/issues/15) | PLC 公開インターフェースと機器別の検証記録 |
+| [#17](https://github.com/mono-tec/mono-opcua-toolkit/issues/17) | サービス起動エラー1053。100 ms の暫定対策で運用し、根本原因は初回リリースの範囲外で調査 |
+| [#26](https://github.com/mono-tec/mono-opcua-toolkit/issues/26)・[#27](https://github.com/mono-tec/mono-opcua-toolkit/issues/27) | リリース後の Backlog。Installer の既存設定引き継ぎと UTF-8 処理の共通化 |
 
 ライセンスは [MIT](../LICENSE) です。

@@ -4,7 +4,7 @@ OPC UA の読み取り、型付き Write、項目別 StatusCode と読み戻し�
 
 ## Visual Studio と JSON 設定
 
-1. `MonoTec.OpcUa.Client.slnx` で `ReadWriteVariables` をスタートアッププロジェクトにし、引数なしで F5 を押します。構造体用の読取専用サンプルが使われます。
+1. `MonoTecOpcUaToolkit.slnx` で `ReadWriteVariables` をスタートアッププロジェクトにし、引数なしで F5 を押します。構造体用の読取専用サンプルが使われます。
 2. 別の接続先や NodeId で確認する場合は、設定例から `settings.local.json` を作り、Visual Studio の起動引数に絶対パスを1つ指定します。CLI でも指定できます。
 3. [BrowseVariables](../BrowseVariables/README.md) の `ExpandedNodeId` を転記します。構造体の親ではなく、各メンバーに割り当てられた NodeId を使います。旧グローバル変数を使う場合は従来形式の設定例を指定します。
 

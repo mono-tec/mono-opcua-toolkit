@@ -51,7 +51,7 @@ Windows x64、.NET SDK `10.0.400`、OPC Foundation UA .NET Client `2.0.4` を使
 | 部分書き込み失敗 | DateTime の NodeId だけを無効化。DateTime は `BadNodeIdUnknown`、状態3項目は `Good`。PC 側は送信失敗として扱い、Heartbeat の更新処理に進まず切断 |
 | 通信タイムアウト | 定期送信停止後に HMI が「異常」に変化し、監視状態は「不明」。PLC の確定済み状態3ワードは0になり、PC最終受信時刻は保持。HMI のタイムアウト設定表示は180秒 |
 
-Heartbeat 両エッジの受信完了パルスの1スキャン単位の確認は省略。部分書き込み失敗時の PLC 側の確定済みデータと Heartbeat の保持、180秒の実測、送信再開後の復旧は未確認。 [Issue #10](https://github.com/mono-tec/mono-lib-opcua-client/issues/10)
+Heartbeat 両エッジの受信完了パルスの1スキャン単位の確認は省略。部分書き込み失敗時の PLC 側の確定済みデータと Heartbeat の保持、180秒の実測、送信再開後の復旧は未確認。 [Issue #10](https://github.com/mono-tec/mono-opcua-toolkit/issues/10)
 
 ## 2026-12-31 KV-8000 実機での接続確認
 
@@ -61,4 +61,4 @@ Heartbeat 両エッジの受信完了パルスの1スキャン単位の確認は
 | 初回接続 | Discovery 後に `Delivery failed: A task was canceled.`。PcStatusMonitor の `pki\rejected\certs` に PLC のサーバー公開証明書が保存されていた |
 | 信頼登録後 | 対象 PLC の証明書を確認し、PcStatusMonitor の `pki\trusted\certs` にコピーした後、暗号化とユーザー認証による接続に成功 |
 
-この記録の実機確認範囲は PcStatusMonitor の接続まで。PcStatusMonitor の実機読み書きと Heartbeat／HMI 反映は別途確認する。Blazor のマスタ転送結果は [実機検証記録](structured-release.md#2026-12-31-kv-8000-実機での-blazor-マスタ転送) を参照。`None / None / UserName` は意図しない変数更新を抑止する目的で将来検討する。現行の接続検証では `UserName` に `SignAndEncrypt` が必要。 [実機設定と証明書の保守](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定) · [Issue #15](https://github.com/mono-tec/mono-lib-opcua-client/issues/15)
+この記録の実機確認範囲は PcStatusMonitor の接続まで。PcStatusMonitor の実機読み書きと Heartbeat／HMI 反映は別途確認する。Blazor のマスタ転送結果は [実機検証記録](structured-release.md#2026-12-31-kv-8000-実機での-blazor-マスタ転送) を参照。`None / None / UserName` は意図しない変数更新を抑止する目的で将来検討する。現行の接続検証では `UserName` に `SignAndEncrypt` が必要。 [実機設定と証明書の保守](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定) · [Issue #15](https://github.com/mono-tec/mono-opcua-toolkit/issues/15)

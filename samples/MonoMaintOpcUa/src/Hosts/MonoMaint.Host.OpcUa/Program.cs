@@ -15,7 +15,7 @@ using Serilog;
 // Windowsサービス起動時のエラー1053に対する暫定対策。
 // 起動直後に100ms待機することで正常起動することを
 // 検証環境で確認した。
-// 根本原因の継続調査: https://github.com/mono-tec/mono-lib-opcua-client/issues/17
+// 根本原因の継続調査: https://github.com/mono-tec/mono-opcua-toolkit/issues/17
 if (OperatingSystem.IsWindows())
 {
     Thread.Sleep(100);
