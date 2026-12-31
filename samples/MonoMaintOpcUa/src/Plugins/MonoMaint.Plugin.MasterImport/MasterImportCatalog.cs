@@ -45,8 +45,8 @@ internal sealed class MasterImportCatalog
     private static MasterDefinition LoadLegacy(IConfigurationSection section) => new()
     {
         Id = "sample",
-        DisplayName = "サンプルマスタ",
-        Description = "No 順に値を PLC へ転送します。",
+        DisplayName = "Sample Master",
+        Description = "Transfer values to the PLC in No order.",
         Enabled = true,
         Csv = new()
         {

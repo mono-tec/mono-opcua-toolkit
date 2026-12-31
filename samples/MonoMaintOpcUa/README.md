@@ -2,6 +2,76 @@
 
 .NET 10 と Blazor を使った OPC UA 保守管理アプリケーションのサンプルです。同梱の CSV マスタ取り込み Plugin では、入力を検証してプレビューを表示し、操作ボタンで PLC のマスタを更新します。
 
+## 必要なソフトウェア
+
+- Visual Studio 2026（Community 版でも可）または Visual Studio Code。Visual Studio には ASP.NET と Web 開発ワークロードを追加します。 [.NET と Visual Studio の対応表](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#net-versions-and-visual-studio)
+- .NET 10 SDK
+- Inno Setup 6
+- Windows のメモ帳と PowerShell（インストール済み設定の編集とサービスの操作に使用）
+- KV-STUDIO と VT-STUDIO（シミュレータを利用できる評価版でも可）
+
+## インストール
+
+### Step 1. ソリューションを開く
+
+Visual Studio でリポジトリ直下の `MonoTec.OpcUa.Client.slnx` を開きます。Visual Studio Code の場合はリポジトリのルートフォルダを開き、統合ターミナルで次の手順を実行します。
+
+### Step 2. MonoMaint.Host.OpcUa を発行する
+
+ソリューション エクスプローラーで `MonoMaint.Host.OpcUa` を右クリックして **発行**を開き、`FolderProfile` を選びます。Windows x64 向けの自己完結型で発行され、Host と依存する Plugin が含まれます。発行先は `samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa/bin/Release/net10.0/publish/` です。
+
+Visual Studio Code の PowerShell ターミナルでは、リポジトリのルートから発行します。以下は .NET 10.0.13 を使用した検証時のコマンドです。
+
+~~~powershell
+dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release -p:PublishProfile=FolderProfile -p:RuntimeFrameworkVersion=10.0.13
+~~~
+
+### Step 3. インストーラを作成して実行する
+
+Inno Setup で [Installer/MonoMaintOpcUa.iss](Installer/MonoMaintOpcUa.iss) を開き、**Compile** を実行します。PowerShell でコンパイルする場合は、リポジトリのルートから実行し、必要に応じて `ISCC.exe` のパスを合わせます。
+
+~~~powershell
+& 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' 'samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss'
+~~~
+
+生成された `samples/MonoMaintOpcUa/artifacts/installer/MonoMaintOpcUa-Setup.exe` を管理者権限で実行し、初期値を導入環境に合わせます。
+
+| 項目 | 初期値 |
+|---|---|
+| Web 待受アドレス | `localhost` |
+| Web ポート | `8080` |
+| OPC UA 接続先 | `opc.tcp://localhost:4840` |
+| ログ保持日数 | 30日 |
+
+[Network options](#network-options) で、ローカルシミュレータの非暗号化 OPC UA 接続や、必要な場合の LAN への Web 公開を選びます。実機向けのユーザー名・パスワード、証明書の信頼設定は Step 6 で構成します。 [シミュレータ・実機の接続設定例](#opc-ua-接続設定)
+
+### Step 4. Windows サービスの登録を確認する
+
+`services.msc` を開き、表示名 **mono-tec MonoMaint OPC UA** が「実行中」であることを確認します。サービス名は `MonoMaintOpcUa` です。インストーラが LocalService で登録・開始し、スタートアップの種類を自動（遅延開始）に設定します。
+
+### Step 5. ブラウザからアクセスする
+
+既定の URL は [http://localhost:8080/](http://localhost:8080/) です。インストール時に待受アドレスまたはポートを変更した場合は、その値で開きます。Blazor アプリが表示されたら、メニューの **CSV マスタ取り込み**を開きます。
+
+### Step 6. 設定ファイルを確認する
+
+Installer は初回に `C:\ProgramData\mono-tec\MonoMaintOpcUa\config\appsettings.json` を作成します。ファイルがすでにある場合は、更新インストールでも既存の内容を保持します。PLC を構造体化したときや接続条件を変えたときは、使用中の項目を手作業で変更します。
+
+1. スタートメニューで「メモ帳」を検索し、右クリックして **管理者として実行**します。**ファイル → 開く**で上記の `appsettings.json` を指定します。ファイルが一覧に出ない場合は「すべてのファイル」を選びます。編集前に元のファイルをバックアップします。
+2. `Connection` で OPC UA 接続先とセキュリティ・認証を設定し、`Plugins:MasterImport:Masters` でマスタ、CSV 入力形式、列のマッピング、PLC 転送先を指定します。複数マスタの追加方法も確認できます。 [マスタの定義と追加](#マスタの定義と追加)
+3. 旧グローバル変数から移行する場合は、対象マスタの配列とハンドシェイクの5つの NodeId を、BrowseVariables で確認した構造体メンバーの値に変更します。 [標準の構造体メンバー](#サンプルの-plc-構造体メンバー) · [旧形式の設定と移行方法](#nodeid-と既存設定)
+4. **名前を付けて保存**で文字コードを **UTF-8** にし、元の `appsettings.json` に保存します。必要ならファイルの種類を「すべてのファイル」にし、拡張子が `.json` になっていることを確認します。
+5. 管理者 PowerShell で `Restart-Service -Name MonoMaintOpcUa` を実行します。サービス管理画面からの再起動も可能です。起動ログの `Application settings` で読み込まれたファイルを確認します。 [サービスと Web ポート](#サービスと-web-ポート)
+
+### Step 7. PLC・HMI と動作を確認する
+
+PLC・HMI サンプルを取得し、KV-STUDIO と VT-STUDIO で対応プロジェクトを開きます。シミュレータ等で稼働させ、HMI の **OPC UA Master Monitor** 画面を開きます。 [PLC・HMI サンプルリポジトリ](https://github.com/mono-tec/mono-sample-keyence-opcua)
+
+1. CSV マスタ取り込み画面で対象マスタを選びます。
+2. [master-normal.csv](samples/master-normal.csv) を選び、**取り込む**を押して検証結果、件数、プレビューを確認します。
+3. **PLC へ転送**を押し、「7件の更新が完了しました。」と表示されることを確認します。
+4. HMI で確定済みマスタの件数、更新状態、データを確認します。1,000件、件数縮小、異常系の確認は [結合検証チェックリスト](#結合検証チェックリスト) を参照してください。
+
 ## プロジェクト構成
 
 | プロジェクト | 責務 |
@@ -10,7 +80,7 @@
 | MonoMaint.Abstractions / MonoMaint.Core | 既存 MonoMaint の Plugin 契約、メタデータ、検出、レジストリ |
 | MonoMaint.Plugin.MasterImport | CSV の仕様、入力チェック、プレビュー、PLC の変数定義、転送手順と結果表示 |
 | tests/MasterImportChecks | CSV 検証と模擬 PLC による転送試験 |
-| installer | Inno Setup の Windows サービス用 Installer |
+| Installer | Inno Setup の Windows サービス用 Installer |
 
 Plugin を追加する場合は、Razor Class Library で画面と機能を実装し、既存の Plugin 契約でメニュー名・ルートを宣言します。Host で DI とアセンブリを明示的に登録すると、画面ルートとメニューが追加されます。NodeId、PLC データ型、転送手順は各 Plugin が所有します。共通の接続設定と証明書管理は、Host から注入される MonoTec.OpcUa.Client を使います。
 
@@ -38,7 +108,7 @@ Plugin を追加する場合は、Razor Class Library で画面と機能を実�
 
 ### マスタの定義と追加
 
-`appsettings.json` の `Plugins:MasterImport:Masters` に定義を追加し、Host を再起動します。Windows サービスでは README の「サービスと Web ポート」にある本番設定パスを使います。最初の項目を複製し、`Id` と `DisplayName` を変更してから、入力列・マッピング・PLC の NodeId を設定できます。[設定例](src/Hosts/MonoMaint.Host.OpcUa/config/appsettings.example.json)
+`appsettings.json` の `Plugins:MasterImport:Masters` に定義を追加し、Host を再起動します。Windows サービスでは [Step 6 の本番設定パス](#step-6-設定ファイルを確認する) を使います。最初の項目を複製し、`Id` と `DisplayName` を変更してから、入力列・マッピング・PLC の NodeId を設定できます。[設定例](src/Hosts/MonoMaint.Host.OpcUa/config/appsettings.example.json)
 
 | セクション | 設定 |
 |---|---|
@@ -58,6 +128,22 @@ PLC を構造体化した場合も、[BrowseVariables](../BrowseVariables/README
 
 `Masters` がない既存設定は、直下の `ValuesNodeId`、`CountNodeId`、`RequestNodeId`、`CompleteNodeId`、`StatusNodeId` と既存のタイムアウト・ポーリング設定を持つ単一のサンプルとして読み込まれます。複数マスタへ移行するときは設定のバックアップを取り、設定例の `Masters` を追加し、現在の NodeId と時間設定を最初の定義の `OpcUa` に転記してから次の定義を追加してください。 `PreviewRowLimit` の場所は同じです。 `Masters` がある場合は新形式が使用され、空配列の場合は選択できるマスタがなくなります。無効なマスタ定義は起動ログで確認してください。
 
+#### 旧形式のまま構造体へ移行する場合
+
+`Plugins:MasterImport` の直下に `ValuesNodeId` などがあり、`Masters` がない場合は、設定ファイルを控えたうえで次の5項目の値を差し替えます。サンプル PLC と異なる場合は BrowseVariables で取得した NodeId を指定します。
+
+~~~json
+{
+  "ValuesNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.asValues",
+  "CountNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.uCount",
+  "RequestNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaReceive.stMasterImport.bUpdateRequest",
+  "CompleteNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.bUpdateComplete",
+  "StatusNodeId": "nsu=urn:KEYENCE:PLC:OpcUaServer;s=stOpcUaSend.stMasterImport.uUpdateStatus"
+}
+~~~
+
+`PreviewRowLimit`、`TimeoutSeconds`、`PollIntervalMilliseconds`、`Connection` などの使用中の値は保持します。編集するファイルは起動ログの `Application settings` で確認します。既定では Windows サービスが `%ProgramData%\mono-tec\MonoMaintOpcUa\config\appsettings.json`、Visual Studio からの起動が `%LOCALAPPDATA%\mono-tec\MonoMaintOpcUa\config\appsettings.json` を使用します。保存後にサービスまたは開発用 Host を再起動します。
+
 ### サンプルの PLC 構造体メンバー
 
 サンプルの NodeId は名前空間 URI `urn:KEYENCE:PLC:OpcUaServer` を使います。次のキーは選択したマスタの `OpcUa` 以下を指します。
@@ -69,8 +155,10 @@ PLC を構造体化した場合も、[BrowseVariables](../BrowseVariables/README
 | stOpcUaReceive.stMasterImport.bUpdateRequest | BOOL | Boolean、入出力 | RequestNodeId |
 | stOpcUaSend.stMasterImport.bUpdateComplete | BOOL | Boolean、PLC からの出力 | CompleteNodeId |
 | stOpcUaSend.stMasterImport.uUpdateStatus | UINT | UInt16、PLC からの出力 | StatusNodeId |
-| asMasterValuesCurrent | ARRAY[0..999] OF STRING[5] | 非公開 | — |
-| uMasterCountCurrent | UINT | 非公開 | — |
+| stMasterCurrent.asValues | ARRAY[0..999] OF STRING[5] | 非公開 | — |
+| stMasterCurrent.uCount | UINT | 非公開 | — |
+
+確定済み構造体の更新は PLC 内部で行います。アプリは公開された受信メンバーに書き込み、PLC から完了と状態を読み取ります。
 
 通信開始時、更新要求と更新完了が両方 OFF であることを確認します。配列の DataType、ValueRank、ArrayDimensions を確認し、件数ノードが UInt16 として読み取れることを確認します。受信配列には取り込んだ全件を書き込み、定義された配列長まで未使用部分を空文字で埋めます。例えば、サンプルで1,000件の取込後に7件を送ると、8件目以降も空文字で上書きします。配列と件数の書き込みが両方 Good で、件数の読み戻しが一致し、PLC が待機状態である場合に限り更新要求を ON にします。配列の読み戻しは行いません。PLC 側は受信データを検証し、正常時のみ確定済み領域を更新します。PLC の更新完了が ON になったときにステータスを読み、要求を OFF にし、完了が OFF に戻るまで待ちます。ステータス2と正常な切断を確認して成功とします。
 
@@ -107,27 +195,7 @@ KV-STUDIO 側では、現在シミュレータで実行しているプロジェ�
 
 実機では pki 配下のクライアント公開証明書を PLC で信頼し、PLC のサーバー公開証明書は指紋を照合してから共通 OPC UA Client の信頼済みピアストアへ登録します。クライアント証明書は共通ライブラリが生成・再利用します。パスワード、秘密鍵、実行ログは Git に登録しないでください。
 
-## Installer を作成する
-
-Visual Studio で `MonoMaint.Host.OpcUa` を右クリックして「発行」を開き、`FolderProfile` を選択して発行します。プロファイルは Windows x64 の自己完結型で、出力先は Host プロジェクト直下の `bin\Release\net10.0\publish\` です。Installer はこのフォルダを既定で使用します。
-
-CLI ではリポジトリのルートで次を実行します。最新の保守済み .NET 10 ランタイムを使用してください。検証に使用した版は 10.0.13 です。
-
-~~~powershell
-dotnet publish samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa -c Release -p:PublishProfile=FolderProfile -p:RuntimeFrameworkVersion=10.0.13
-ISCC.exe samples/MonoMaintOpcUa/Installer/MonoMaintOpcUa.iss
-~~~
-
-出力は `samples/MonoMaintOpcUa/artifacts/installer/MonoMaintOpcUa-Setup.exe` です。管理者権限で実行し、初回設定を入力します。
-
-| 項目 | 初期値 |
-|---|---|
-| Web 待受アドレス | `localhost` |
-| Web ポート | `8080` |
-| OPC UA 接続先 | `opc.tcp://localhost:4840` |
-| ログ保持日数 | 30日 |
-
-既定では同じ PC から [http://localhost:8080/](http://localhost:8080/) にアクセスできます。変更した場合は選んだアドレスとポートを使います。
+## インストール後の運用
 
 ### Network options
 
@@ -151,7 +219,7 @@ Web 待受アドレスはブラウザが接続するこの PC のアドレスで
 
 未認証 HTTP では利用者の認証も Web 通信の暗号化も行われません。画面で取り込んだ CSV は平文で通信し、画面にアクセスできる端末からは PLC への転送を操作できます。信頼できるネットワーク内で使い、インターネットには公開しないでください。接続元の制限や HTTPS が必要な場合は、[LAN 内へ公開する場合](#lan-内へ公開する場合)の設定を確認してください。
 
-サービス名は `MonoMaintOpcUa`、Installer の AppId は `mono-tec.MonoMaintOpcUa`、表示名は mono-tec MonoMaint OPC UA です。LocalService で遅延自動起動し、Installer は Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
+Installer の AppId は `mono-tec.MonoMaintOpcUa` です。セットアップでは Windows サービスが実行中であることと、Host が起動を通知したことを確認します。
 
 上書きインストールでは、既存サービスの停止を待って本体を更新し、設定ファイル・ログ・証明書を保持して再起動します。既存の設定がある場合は、Web 待受アドレス・現在の Web ポート・OPC UA 接続先・ログ保持日数を表示します。`web-port.json` がある場合は、そのポートを優先して表示します。ポート以外は参照専用で、表示されたポートのまま進むと設定ファイルはそのままです。別の番号を入力した場合だけ `web-port.json` に反映します。設定を読み込めない場合は理由を表示し、既存ファイルを保持します。Installer が管理するファイアウォールルールがある場合は、同じポートに更新します。それ以外の設定は `appsettings.json` と既存のルールを引き続き使用します。アンインストールはサービスを停止して登録とアプリを削除し、Installer が登録したファイアウォールルールを解除します。ProgramData の設定・ログ・証明書は再導入に備えて保持します。
 
@@ -279,18 +347,60 @@ Windows サービスのログは既定の `%ProgramData%\mono-tec\MonoMaintOpcUa
 
 `RetentionDays` は1～365日です。日単位でローテーションし、ログファイルを開くタイミングで保持期間を超過した世代を削除します。アプリと OPC UA SDK のログレベルは個別に変更でき、`Verbose`、`Debug`、`Information`、`Warning`、`Error`、`Fatal` を指定できます。変更後にサービスを再起動してください。起動・終了、CSV の件数と検証結果、PLC 接続、転送・ハンドシェイクの結果を記録します。アプリの運用ログには CSV の内容や認証情報を記録しません。[Serilog のファイル保持設定](https://github.com/serilog/serilog-sinks-file) [OPC UA SDK のログとデータ分類](https://github.com/OPCFoundation/UA-.NETStandard/blob/master/docs/Diagnostics.md)
 
-## 検証手順
+## トラブルシューティング
+
+| 現象 | 確認箇所 |
+|---|---|
+| ブラウザからアクセスできない | サービスの実行状態、`Web.Address`、`Web.Port`、ポート競合。既存導入では `web-port.json` の優先設定、LAN ではファイアウォールも確認 |
+| OPC UA に接続できない | PLC・シミュレータの稼働状態、`Connection.EndpointUrl`、暗号化・認証・証明書の設定 |
+| CSV の取り込みに失敗する | 選択したマスタの `Csv` 定義とファイルの文字コード、ヘッダー、列数、入力値 |
+| PLC への転送に失敗する | 選択中のマスタの NodeId、Browse の `UserAccessLevel`、ログの OPC UA StatusCode |
+| マスタ更新が完了しない | PLC の更新要求・更新完了・更新状態と確定済みマスタ。再実行前に PLC が待機状態に戻っているか確認 |
+| 設定変更が反映されない | 起動ログの `Application settings` に出る設定パス、サービスの再起動、ポート変更時は `web-port.json` |
+
+アプリの動作や通信結果は、管理者 PowerShell で最新のログを開いて確認できます。
+
+~~~powershell
+$log = Get-ChildItem "$env:ProgramData\mono-tec\MonoMaintOpcUa\logs" -Filter 'monomaint-*.log' |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+if ($log) { Get-Content -LiteralPath $log.FullName -Tail 100 }
+~~~
+
+起動時のファイルログがない場合は、イベント ビューアーの「Windows ログ → アプリケーション」で `MonoMaintOpcUa` を確認します。サービス開始の切り分けは [サービス開始エラー 1053](#サービス開始エラー-1053-の切り分け) を参照してください。
+
+### 設定 JSON の文字化けでサービスが停止する場合
+
+旧 Installer では新規設定を生成する際、UTF-8 のテンプレートを `LoadStringFromFile` で `AnsiString` に読み、`String` に変換して置換し、`SaveStringToFile` で ANSI に戻していました。環境のコードページを経由すると、日本語の `DisplayName` や `Description` と閉じる引用符が壊れ、起動ログに `loading the application settings` と `JsonReaderException` が記録される場合がありました。この症状ではサービスの開始要求後に設定の読み込みで停止します。[Issue #17 の開始要求タイムアウト 1053](https://github.com/mono-tec/mono-lib-opcua-client/issues/17) とは別の事象です。
+
+修正版は `LoadStringsFromFile` と `SaveStringsToUTF8File` を使い、置換前後の文字コードを UTF-8 に揃えています。標準の表示名は `Sample Master`、説明は `Transfer values to the PLC in No order.` です。独自の表示名や説明には日本語も使えます。JSON の編集・保存時は UTF-8 を明示し、文字化けが発生したファイルは、保存形式を変えるだけで元の文字や引用符が戻らないため、該当箇所も修正します。
+
+すでに壊れた設定は、修正版で更新インストールしても保持されます。[Step 6 の手順](#step-6-設定ファイルを確認する) でバックアップを取り、壊れた値と引用符を修正してからサービスを再起動してください。 [再現結果と検証項目](../../docs/verification/structured-release.md#installer-による-json-設定生成と-utf-8)
+
+## 結合検証チェックリスト
+
+リポジトリの `samples/MonoMaintOpcUa/samples/` に、[master-normal.csv](samples/master-normal.csv)（7件）と [master-1000.csv](samples/master-1000.csv)（1,000件）があります。検証する PLC と同じ接続先を [BrowseVariables](../BrowseVariables/README.md) で参照し、公開5メンバーの NodeId、型、配列次元、読み書き権限を確認します。更新要求と更新完了がともに OFF の状態で開始します。
+
+| No. | 検証内容 | 期待結果 |
+|---:|---|---|
+| 1 | 7件の CSV を転送する | 件数7、更新状態2。HMI で確定済みの7件を確認できる |
+| 2 | 1,000件の CSV を転送する | 件数1,000、更新状態2。確定済みデータの先頭と末尾を確認できる |
+| 3 | 1,000件の直後に7件を転送する | 件数が7に縮小し、確定済み配列の8件目以降が消去される |
+| 4 | 正常 CSV のコピーで `Value` を空欄にする | 取り込み時に入力エラーが表示され、PLC へ転送できない |
+| 5 | 異なる転送先を持つ検証用マスタを追加し、対象を切り替える | 入力条件とプレビューが切り替わり、選択したマスタの転送先だけが更新される |
+| 6 | PLC 側で有効件数と通知件数が一致しない条件を作る | 更新状態3。Blazor に更新失敗が表示され、確定済みマスタは保持される |
+| 7 | インストーラを実行する | `MonoMaintOpcUa` が実行中になり、設定した URL で画面が開く |
+| 8 | インストール版から7件を転送する | 本番設定の NodeId と接続設定で、HMI の確定済みマスタまで正常に更新される |
+
+No. 6 では、PLC がカウントする `luMasterCount` と PC が通知した `stOpcUaReceive.stMasterImport.uCount` の NE 比較を PLC 側で確認します。PLC の結果が状態3でも、Blazor が更新要求を OFF にし、更新完了の OFF を待ってから失敗を表示することを確認します。
+
+### 自動テストと運用試験
 
 ~~~powershell
 dotnet build MonoTec.OpcUa.Client.slnx -c Release
 dotnet run --project tests/MasterImportChecks -c Release --no-build
 ~~~
 
-1. KV-X500 と VT-STUDIO のシミュレータを起動し、PLC の公開5変数、配列メタデータ、ハンドシェイクの待機状態を確認します。
-2. 通常 CSV を取り込み、件数と値を確認後に転送します。PLC 側で要求 ON、完了 ON、要求 OFF、完了 OFF の順に変化し、更新状態2と確定済みマスタの値が HMI に反映されることを確認します。
-3. 1,000件 CSV を転送し、先頭と末尾、件数、所要時間を確認します。その後に通常 CSV を転送し、未使用範囲が空になることを確認します。
-4. 不正 CSV、PLC 更新異常、完了待ちのタイムアウト、通信断、2画面からの同時転送を確認します。タイムアウト後は PLC の状態を読んでから復旧手順を実施します。
-5. 管理者権限で新規インストール、設定保存後の上書きインストール、サービス再起動およびアンインストールを確認します。既存設定・証明書が保持されること、サービス実行アカウントでログ出力と通信ができることを確認します。
-6. 実機では暗号化・ユーザー認証、証明書の信頼関係・保持、文字列配列の受理、および HMI への反映を確認します。
+自動テストでは CSV の検証、マスタ別の転送先、7件・1,000件・件数縮小、書き込み失敗・件数の読み戻し不一致・PLC の状態3、タイムアウト、キャンセル、同時転送を確認します。構造体化した PLC・HMI を使う上のチェックリスト、実機の暗号化・認証、更新インストール・アンインストールは導入先で確認します。
 
-ローカルの自動試験では CSV、配列作成、転送順序、PLC 異常、応答喪失、キャンセル、多重転送を確認します。Windows サービスの実際の登録・更新・解除と PLC／HMI の結合試験は管理者環境で実施します。
+PR #22 の標準設定を使い、Release ビルド、自動チェック5組、Windows x64 発行、インストーラ生成を確認しました。開発用ビルドと発行済み EXE を隔離した設定フォルダで起動し、構造体 NodeId を含む初期設定の生成、CSV マスタ取り込み画面の HTTP 応答、既存設定を使った再起動でファイルが保持されることを確認しました。

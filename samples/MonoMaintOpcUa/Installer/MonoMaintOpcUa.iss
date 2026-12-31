@@ -614,15 +614,18 @@ end;
 procedure WriteInitialSettings;
 var
   Destination, Temp, Json, Address: string;
-  Template: AnsiString;
+  Template: TArrayOfString;
+  Index: Integer;
 begin
   Destination := DataRoot + '\config\appsettings.json';
   if FileExists(Destination) then
     Exit;
   ExtractTemporaryFile('appsettings.example.json');
-  if not LoadStringFromFile(ExpandConstant('{tmp}\appsettings.example.json'), Template) then
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\appsettings.example.json'), Template) then
     RaiseException('Could not load the initial settings template.');
-  Json := String(Template);
+  Json := '';
+  for Index := 0 to GetArrayLength(Template) - 1 do
+    Json := Json + Template[Index] + #13#10;
   Address := Lowercase(Trim(SetupPage.Values[0]));
   ReplaceSetting(Json, '"Address": "localhost"', '"Address": "' + Address + '"');
   ReplaceSetting(Json, '"Port": 8080', '"Port": ' + IntToStr(StrToIntDef(Trim(SetupPage.Values[1]), 8080)));
@@ -640,7 +643,9 @@ begin
   Temp := Destination + '.new';
   CheckPath(Temp);
   try
-    if not SaveStringToFile(Temp, AnsiString(Json), False) then
+    SetArrayLength(Template, 1);
+    Template[0] := Json;
+    if not SaveStringsToUTF8File(Temp, Template, False) then
       RaiseException('Could not write the initial settings.');
     if not MoveFileEx(Temp, Destination, 8) then
       if not FileExists(Destination) then
