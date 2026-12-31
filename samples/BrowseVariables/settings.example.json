@@ -6,6 +6,7 @@
   },
   "PlcBrowseName": "PLC",
   "PlcNodeId": null,
-  "MaxDepth": 8,
-  "MaxBrowseNodes": 500
+  "MaxDepth": 10,
+  "MaxBrowseNodes": 5000,
+  "ExpandArrayElements": false
 }
