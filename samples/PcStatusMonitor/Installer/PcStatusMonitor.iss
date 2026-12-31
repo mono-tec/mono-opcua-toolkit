@@ -25,6 +25,8 @@ Name: "{code:StateRoot}\pki"; Flags: uninsneveruninstall
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "TaskMaster.xml"; Flags: dontcopy
+Source: "UpdateMonitorSettings.ps1"; Flags: dontcopy
+Source: "..\config\appsettings.example.json"; DestName: "PcStatusMonitor.SetupTemplate.json"; Flags: dontcopy
 Source: "{code:LegacyStateFile|config\appsettings.json}"; DestDir: "{code:StateRoot}\config"; DestName: "appsettings.json"; Flags: external skipifsourcedoesntexist onlyifdoesntexist uninsneveruninstall
 Source: "{code:LegacyStateFile|control\stop-request.flag}"; DestDir: "{code:StateRoot}\control"; DestName: "stop-request.flag"; Flags: external skipifsourcedoesntexist onlyifdoesntexist uninsneveruninstall
 Source: "..\config\appsettings.example.json"; DestDir: "{code:StateRoot}\config"; DestName: "appsettings.json"; Flags: onlyifdoesntexist uninsneveruninstall
@@ -43,8 +45,10 @@ function ReplaceFile(const ExistingFile, NewFile: string; Flags: Cardinal): Bool
 
 var
   LogDirectoryPage: TInputDirWizardPage;
-  LogRetentionPage: TInputQueryWizardPage;
-  WizardReady: Boolean;
+  LogRetentionPage, MonitorPage: TInputQueryWizardPage;
+  MigrateNodesCheck: TNewCheckBox;
+  WizardReady, MonitorFilesExtracted: Boolean;
+  OriginalDrive, InspectedSettingsFile: string;
 
 function StateRoot(Param: string): string;
 begin
@@ -104,6 +108,20 @@ begin
     'Files are rotated daily. Enter a retention period from 1 to 365 days.');
   LogRetentionPage.Add('Keep logs for (days):', False);
   LogRetentionPage.Values[0] := GetPreviousData('LogRetentionDays', '30');
+
+  MonitorPage := CreateInputQueryPage(LogRetentionPage.ID, 'Monitor settings',
+    'Choose the external storage drive and PLC node settings.',
+    'The drive can be set here when exactly one DriveMonitor is configured. Leave blank to keep the saved value.');
+  MonitorPage.Add('Drive letter (A-Z):', False);
+  MonitorPage.Edits[0].Enabled := False;
+
+  MigrateNodesCheck := TNewCheckBox.Create(MonitorPage);
+  MigrateNodesCheck.Parent := MonitorPage.Surface;
+  MigrateNodesCheck.Left := MonitorPage.Edits[0].Left;
+  MigrateNodesCheck.Top := MonitorPage.Edits[0].Top + MonitorPage.Edits[0].Height + ScaleY(12);
+  MigrateNodesCheck.Width := MonitorPage.SurfaceWidth;
+  MigrateNodesCheck.Caption := 'Switch default legacy PLC NodeIds to the structure members';
+  MigrateNodesCheck.Enabled := False;
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -157,6 +175,14 @@ begin
     if not Result then
       MsgBox(ErrorMessage, mbError, MB_OK);
   end;
+  if (CurPageID = MonitorPage.ID) and MonitorPage.Edits[0].Enabled then
+  begin
+    ErrorMessage := Uppercase(Trim(MonitorPage.Values[0]));
+    Result := (ErrorMessage = '') or ((Length(ErrorMessage) = 1) and
+      (Pos(ErrorMessage, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') > 0));
+    if not Result then
+      MsgBox('Enter one drive letter from A to Z, without a colon.', mbError, MB_OK);
+  end;
 end;
 
 function CheckDataPath(Path: string): string;
@@ -177,6 +203,105 @@ begin
       Exit;
     Path := Parent;
   until Path = '';
+end;
+
+function MonitorSettingsFile: string;
+begin
+  Result := StateRoot('') + '\config\appsettings.json';
+end;
+
+function MonitorSettingsArguments(const Mode, Settings: string): string;
+begin
+  Result := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\UpdateMonitorSettings.ps1') + '" -Mode ' + Mode + ' -SettingsPath "' +
+    Settings + '" -TemplatePath "' + ExpandConstant('{tmp}\PcStatusMonitor.SetupTemplate.json') + '"';
+end;
+
+procedure LoadMonitorSettings;
+var
+  Source, Candidate: string;
+  Output: TExecOutput;
+  ExitCode: Integer;
+begin
+  Candidate := MonitorSettingsFile;
+  if not FileExists(Candidate) then
+    Candidate := LegacyStateFile('config\appsettings.json');
+  if not FileExists(Candidate) then
+    Candidate := ExpandConstant('{tmp}\PcStatusMonitor.SetupTemplate.json');
+  if Candidate = InspectedSettingsFile then
+    Exit;
+
+  InspectedSettingsFile := Candidate;
+  MonitorPage.Edits[0].Enabled := False;
+  MonitorPage.Values[0] := '';
+  OriginalDrive := '';
+  MigrateNodesCheck.Enabled := False;
+  MigrateNodesCheck.Checked := False;
+  if CheckDataPath(Candidate) <> '' then
+    Exit;
+
+  if not MonitorFilesExtracted then
+  begin
+    ExtractTemporaryFile('UpdateMonitorSettings.ps1');
+    ExtractTemporaryFile('PcStatusMonitor.SetupTemplate.json');
+    MonitorFilesExtracted := True;
+  end;
+
+  Source := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if not ExecAndCaptureOutput(Source, MonitorSettingsArguments('Inspect', Candidate),
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode, Output) then
+  begin
+    Log('Could not start PC Status Monitor settings inspection.');
+    Exit;
+  end;
+  if (ExitCode <> 0) or Output.Error or (GetArrayLength(Output.StdOut) <> 3) then
+  begin
+    Log('PC Status Monitor settings inspection failed (exit ' + IntToStr(ExitCode) + ').');
+    Exit;
+  end;
+
+  if Output.StdOut[0] <> '-' then
+    OriginalDrive := Output.StdOut[0];
+  MonitorPage.Values[0] := OriginalDrive;
+  MonitorPage.Edits[0].Enabled := Output.StdOut[1] = '1';
+  MigrateNodesCheck.Enabled := Output.StdOut[2] = '1';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = MonitorPage.ID then
+    LoadMonitorSettings;
+end;
+
+procedure SaveMonitorSettings;
+var
+  Drive, Params, PathError: string;
+  ExitCode: Integer;
+begin
+  Drive := '';
+  if MonitorPage.Edits[0].Enabled then
+    Drive := Uppercase(Trim(MonitorPage.Values[0]));
+  if (Drive = OriginalDrive) then
+    Drive := '';
+  if (Drive = '') and (not MigrateNodesCheck.Checked) then
+    Exit;
+
+  PathError := CheckDataPath(MonitorSettingsFile);
+  if PathError <> '' then
+    RaiseException(PathError);
+
+  Params := MonitorSettingsArguments('Apply', MonitorSettingsFile);
+  if Drive <> '' then
+    Params := Params + ' -DriveLetter ' + Drive;
+  if MigrateNodesCheck.Checked then
+    Params := Params + ' -UseStructuredNodes';
+
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params,
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    RaiseException('Could not start PC Status Monitor settings update.');
+  if ExitCode <> 0 then
+    RaiseException('PC Status Monitor settings could not be updated (exit ' + IntToStr(ExitCode) +
+      '). Check appsettings.json and rerun Setup.');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
@@ -376,6 +501,7 @@ begin
     GrantLocalService(StateRoot('') + '\control', 'RX');
     GrantLocalService(LogDirectory(''), 'M');
     SaveLogSettings();
+    SaveMonitorSettings;
     RegisterTask;
   end;
 end;
