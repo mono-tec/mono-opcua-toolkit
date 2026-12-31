@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../samples/MonoMaintOpcUa/src/Plugins/MonoMaint.Plugin.MasterImport/MonoMaint.Plugin.MasterImport.csproj" />
+    <None Include="../../samples/MonoMaintOpcUa/src/Hosts/MonoMaint.Host.OpcUa/config/appsettings.example.json" CopyToOutputDirectory="PreserveNewest" Link="appsettings.example.json" />
     <None Include="../../samples/MonoMaintOpcUa/samples/*.csv" CopyToOutputDirectory="PreserveNewest" Link="samples/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

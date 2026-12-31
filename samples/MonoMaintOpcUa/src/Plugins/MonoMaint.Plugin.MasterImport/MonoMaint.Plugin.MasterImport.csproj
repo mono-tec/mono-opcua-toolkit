@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <ItemGroup>
+    <InternalsVisibleTo Include="MasterImportChecks" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../Platform/MonoMaint.Abstractions/MonoMaint.Abstractions.csproj" />
     <ProjectReference Include="../../../../../src/MonoTec.OpcUa.Client/MonoTec.OpcUa.Client.csproj" />

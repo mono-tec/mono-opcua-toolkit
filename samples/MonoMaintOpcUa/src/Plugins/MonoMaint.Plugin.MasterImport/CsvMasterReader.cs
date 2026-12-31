@@ -4,11 +4,21 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace MonoMaint.Plugin.MasterImport;
 
-public sealed record MasterRow(int No, string Value);
+public sealed record MasterRow(int Order, IReadOnlyList<string> Cells);
 
-public sealed record CsvImportResult(IReadOnlyList<MasterRow> Rows, IReadOnlyList<string> Errors)
+public sealed class CsvImportResult
 {
+    internal MasterDefinition Definition { get; }
+    public IReadOnlyList<MasterRow> Rows { get; }
+    public IReadOnlyList<string> Errors { get; }
     public bool IsValid => Rows.Count > 0 && Errors.Count == 0;
+
+    internal CsvImportResult(MasterDefinition definition, IReadOnlyList<MasterRow> rows, IReadOnlyList<string> errors)
+    {
+        Definition = definition;
+        Rows = rows;
+        Errors = errors;
+    }
 }
 
 public sealed class CsvMasterReader
@@ -16,13 +26,22 @@ public sealed class CsvMasterReader
     public const int Capacity = 1000;
     public const int MaxUploadBytes = 128 * 1024;
 
-    public CsvImportResult Read(Stream stream)
+    public CsvImportResult Read(Stream stream, MasterDefinition master)
     {
+        CsvMasterDefinition csv = master.Csv;
+        int sequenceIndex = master.FindColumn(csv.RowOrder.Column);
+        int sourceIndex = master.SourceColumnIndex;
+        int elementMaxLength = master.OpcUa.Arrays[0].ElementMaxLength;
         using var input = new StreamReader(stream, new UTF8Encoding(false, true), false, leaveOpen: true);
         var errors = new List<string>();
-        var rows = new Dictionary<int, MasterRow>();
+        var rows = new List<MasterRow>();
+        var orderNumbers = new HashSet<int>();
         try
         {
+            // Skip only an initial UTF-8 BOM, including in headerless CSV.
+            if (input.Peek() == '\uFEFF')
+                input.Read();
+
             using var parser = new TextFieldParser(input)
             {
                 TextFieldType = FieldType.Delimited,
@@ -30,43 +49,49 @@ public sealed class CsvMasterReader
                 HasFieldsEnclosedInQuotes = true,
                 TrimWhiteSpace = false
             };
-            string[]? header = parser.ReadFields();
-            if (header is not { Length: 2 } || header[0].TrimStart('\uFEFF') != "No" || header[1] != "Value")
-                return new([], ["ヘッダーを No,Value にしてください。"]);
+            if (csv.HasHeader && !(parser.ReadFields() ?? []).SequenceEqual(csv.Columns.Select(column => column.Name)))
+                return new(master, [], [$"ヘッダーを {string.Join(",", csv.Columns.Select(column => column.Name))} にしてください。"]);
 
             int record = 0;
             while (!parser.EndOfData)
             {
                 long line = parser.LineNumber;
-                if (++record > Capacity)
+                if (++record > csv.MaxRows)
                 {
-                    errors.Add($"{Capacity}件を超えています。");
+                    errors.Add($"{csv.MaxRows}件を超えています。");
                     break;
                 }
 
                 string[]? fields = parser.ReadFields();
-                if (fields is not { Length: 2 } || fields.Any(string.IsNullOrEmpty))
+                if (fields is null || fields.Length != csv.Columns.Length)
                 {
-                    errors.Add($"{line}行目: No と Value の2項目が必要です。");
+                    errors.Add($"{line}行目: {csv.Columns.Length}項目が必要です。");
                     continue;
                 }
 
-                if (!int.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out int no) ||
-                    no is < 1 or > Capacity)
+                int order = record;
+                string? error = null;
+                for (int index = 0; index < fields.Length; index++)
                 {
-                    errors.Add($"{line}行目: No は 1～{Capacity} の整数が必要です。");
+                    error = ValidateCell(csv.Columns[index], fields[index], out int intValue);
+                    if (error is not null)
+                        break;
+                    if (index == sequenceIndex)
+                        order = intValue;
+                }
+
+                if (error is null && fields[sourceIndex].Length > elementMaxLength)
+                    error = $"{csv.Columns[sourceIndex].Name} は転送先配列の要素上限 {elementMaxLength} 文字以内にしてください。";
+                if (error is not null)
+                {
+                    errors.Add($"{line}行目: {error}");
                     continue;
                 }
 
-                string value = fields[1];
-                if (value.Length > 5 || !value.All(char.IsAsciiLetterOrDigit))
-                {
-                    errors.Add($"{line}行目: Value は半角英数字1～5文字が必要です。");
-                    continue;
-                }
-
-                if (!rows.TryAdd(no, new(no, value)))
-                    errors.Add($"{line}行目: No {no} が重複しています。");
+                if (sequenceIndex >= 0 && !orderNumbers.Add(order))
+                    errors.Add($"{line}行目: {csv.RowOrder.Column} {order} が重複しています。");
+                else
+                    rows.Add(new(order, Array.AsReadOnly(fields)));
             }
         }
         catch (MalformedLineException ex)
@@ -78,12 +103,37 @@ public sealed class CsvMasterReader
             errors.Add("CSV を UTF-8 で保存してください。");
         }
 
-        MasterRow[] sorted = rows.Values.OrderBy(row => row.No).ToArray();
-        if (errors.Count == 0 && sorted.Length == 0)
+        if (sequenceIndex >= 0)
+            rows.Sort((left, right) => left.Order.CompareTo(right.Order));
+        if (errors.Count == 0 && rows.Count == 0)
             errors.Add("データがありません。");
-        if (errors.Count == 0 && sorted.Where((row, index) => row.No != index + 1).Any())
-            errors.Add("No は 1 から件数まで連番にしてください。");
+        if (errors.Count == 0 && sequenceIndex >= 0 && rows.Where((row, index) => row.Order != index + 1).Any())
+            errors.Add($"{csv.RowOrder.Column} は 1 から件数まで連番にしてください。");
 
-        return new(Array.AsReadOnly(sorted), errors.AsReadOnly());
+        return new(master, rows.AsReadOnly(), errors.AsReadOnly());
+    }
+
+    private static string? ValidateCell(CsvMasterColumn column, string value, out int number)
+    {
+        number = 0;
+        if (value.Length == 0)
+            return column.Required ? $"{column.Name} は必須です。" : null;
+
+        if (column.Type == "Integer")
+        {
+            if (value[0] == '+' || !int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out number))
+                return $"{column.Name} は整数を指定してください。";
+            if (number < column.Min || number > column.Max)
+                return $"{column.Name} が指定範囲外です。";
+        }
+        else
+        {
+            if (value.Length > column.MaxLength)
+                return $"{column.Name} は {column.MaxLength} 文字以内にしてください。";
+            if (column.Validation == "AsciiAlphanumeric" && !value.All(char.IsAsciiLetterOrDigit))
+                return $"{column.Name} は半角英数字で指定してください。";
+        }
+
+        return null;
     }
 }

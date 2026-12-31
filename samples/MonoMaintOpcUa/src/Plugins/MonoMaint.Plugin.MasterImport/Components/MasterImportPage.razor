@@ -6,6 +6,7 @@
 @using Microsoft.Extensions.Logging
 @using MonoMaint.Plugin.MasterImport
 @rendermode Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer
+@inject MasterImportCatalog Catalog
 @inject CsvMasterReader Reader
 @inject MasterPreviewOptions Preview
 @inject MasterTransfer Transfer
@@ -18,17 +19,50 @@
 <div class="cards">
     <section class="card" aria-labelledby="import">
         <h2 id="import">ファイルの取り込み</h2>
-        <p>ヘッダーは No,Value。最大1,000件、値は半角英数字1～5文字です。</p>
+        <div class="actions">
+            <label for="master-selection">対象マスタ</label>
+            <select id="master-selection" @bind:get="@(state.Selected?.Id ?? "")" @bind:set="state.Select"
+                    disabled="@(state.Busy || Catalog.Masters.Count == 0)">
+                <option value="">マスタを選択</option>
+                @foreach (MasterDefinition choice in Catalog.Masters)
+                {
+                    <option value="@choice.Id">@choice.DisplayName</option>
+                }
+            </select>
+        </div>
+        @if (Catalog.Masters.Count == 0)
+        {
+            <p role="status">有効なマスタが設定されていません。</p>
+        }
+        @if (state.Selected is { } master)
+        {
+            @if (!string.IsNullOrWhiteSpace(master.Description))
+            {
+                <p>@master.Description</p>
+            }
+            <p>
+                @master.Csv.Encoding、最大 @master.Csv.MaxRows.ToString("N0") 件。
+                @(master.Csv.HasHeader ? "ヘッダー: " : "ヘッダーなし。列順: ")
+                @string.Join(",", master.Csv.Columns.Select(column => column.Name))
+            </p>
+            <ul>
+                @foreach (CsvMasterColumn column in master.Csv.Columns)
+                {
+                    <li>@column.Name (@DescribeColumn(column))</li>
+                }
+            </ul>
+        }
         <div class="actions">
             <label for="master-file">CSV ファイル</label>
-            <InputFile id="master-file" OnChange="ChooseFile" accept=".csv,text/csv" disabled="@Busy" />
-            <button @onclick="ImportAsync" disabled="@(Busy || file is null)">取り込む</button>
+            <InputFile @key="state.Selected?.Id" id="master-file" OnChange="ChooseFile" accept=".csv,text/csv"
+                       disabled="@(state.Busy || state.Selected is null)" />
+            <button @onclick="ImportAsync" disabled="@(state.Busy || state.Selected is null || state.File is null)">取り込む</button>
         </div>
-        @if (importing)
+        @if (state.Importing)
         {
             <div class="notice" role="status">入力を確認しています。</div>
         }
-        @if (import is not null)
+        @if (state.Import is { } import)
         {
             <div class="notice @(import.IsValid ? "success" : "error")" role="status">
                 @(import.IsValid ? $"入力チェック成功。取り込み件数 {import.Rows.Count:N0} 件。" : "入力エラー。CSV を修正してください。")
@@ -48,16 +82,28 @@
             </div>
         }
     </section>
-    @if (import is { Rows.Count: > 0 } preview)
+    @if (state.Selected is { } previewMaster && state.Import is { Rows.Count: > 0 } preview)
     {
         <section class="card" aria-labelledby="preview">
             <h2 id="preview">先頭 @Math.Min(preview.Rows.Count, Preview.RowLimit) 件（全 @preview.Rows.Count.ToString("N0") 件）</h2>
             <table class="data">
-                <thead><tr><th scope="col">No</th><th scope="col">Value</th></tr></thead>
+                <thead>
+                    <tr>
+                        @foreach (CsvMasterColumn column in previewMaster.Csv.Columns)
+                        {
+                            <th scope="col">@column.Name</th>
+                        }
+                    </tr>
+                </thead>
                 <tbody>
-                    @foreach (var row in preview.Rows.Take(Preview.RowLimit))
+                    @foreach (MasterRow row in preview.Rows.Take(Preview.RowLimit))
                     {
-                        <tr><td>@row.No</td><td>@row.Value</td></tr>
+                        <tr>
+                            @foreach (string cell in row.Cells)
+                            {
+                                <td>@cell</td>
+                            }
+                        </tr>
                     }
                 </tbody>
             </table>
@@ -65,14 +111,15 @@
     }
     <section class="card" aria-labelledby="transfer">
         <h2 id="transfer">PLC 転送</h2>
-        <button class="primary" @onclick="TransferAsync" disabled="@(Busy || import?.IsValid != true)">
+        <button class="primary" @onclick="TransferAsync"
+                disabled="@(state.Busy || state.Selected is null || state.Import?.IsValid != true)">
             PLC へ転送
         </button>
-        @if (transferring)
+        @if (state.Transferring)
         {
-            <div class="notice" role="status">@progress</div>
+            <div class="notice" role="status">@state.Progress</div>
         }
-        @if (result is not null)
+        @if (state.Result is { } result)
         {
             <div class="notice @(result.Succeeded ? "success" : "error")" role="status">
                 @result.Message
@@ -86,32 +133,36 @@
 </div>
 
 @code {
-    private IBrowserFile? file;
-    private CsvImportResult? import;
-    private MasterTransferResult? result;
-    private bool importing;
-    private bool transferring;
-    private string progress = "";
-    private bool Busy => importing || transferring;
+    private MasterImportPageState state = null!;
 
-    private void ChooseFile(InputFileChangeEventArgs args)
+    protected override void OnInitialized() => state = new(Catalog);
+
+    private void ChooseFile(InputFileChangeEventArgs args) => state.ChooseFile(args.File);
+
+    private static string DescribeColumn(CsvMasterColumn column)
     {
-        if (Busy) return;
-        file = args.File;
-        import = null;
-        result = null;
+        var details = new List<string>
+        {
+            column.Type == "Integer" ? "整数" : "文字列",
+            column.Required ? "必須" : "任意"
+        };
+        if (column.MaxLength is int length) details.Add($"最大{length}文字");
+        if (column.Validation == "AsciiAlphanumeric") details.Add("半角英数字");
+        if (column.Min is int min) details.Add($"{min}以上");
+        if (column.Max is int max) details.Add($"{max}以下");
+        return string.Join("、", details);
     }
 
     private async Task ImportAsync()
     {
-        if (Busy || file is null) return;
-        importing = true;
-        result = null;
+        if (state.Busy || state.Selected is not { } master || state.File is not { } file) return;
+        state.Importing = true;
+        state.Result = null;
         try
         {
             if (file.Size > CsvMasterReader.MaxUploadBytes)
             {
-                import = new([], ["CSV のサイズは128 KiBまでです。"]);
+                state.Import = new(master, [], ["CSV のサイズは128 KiBまでです。"]);
                 return;
             }
 
@@ -119,40 +170,40 @@
             using var buffer = new MemoryStream((int)file.Size);
             await upload.CopyToAsync(buffer);
             buffer.Position = 0;
-            import = Reader.Read(buffer);
+            state.Import = Reader.Read(buffer, master);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
-            import = new([], ["CSV ファイルを読み込めませんでした。"]);
+            state.Import = new(master, [], ["CSV ファイルを読み込めませんでした。"]);
         }
         finally
         {
-            importing = false;
-            if (import is { IsValid: true } accepted)
-                Logger.LogInformation("CSV import accepted. Rows: {Rows}.", accepted.Rows.Count);
-            else if (import is { } rejected)
-                Logger.LogWarning("CSV import rejected. Valid rows: {Rows}, validation errors: {Errors}.",
-                    rejected.Rows.Count, rejected.Errors.Count);
+            state.Importing = false;
+            if (state.Import is { IsValid: true } accepted)
+                Logger.LogInformation("CSV import accepted. Master: {MasterId}. Rows: {Rows}.", master.Id, accepted.Rows.Count);
+            else if (state.Import is { } rejected)
+                Logger.LogWarning("CSV import rejected. Master: {MasterId}. Valid rows: {Rows}, validation errors: {Errors}.",
+                    master.Id, rejected.Rows.Count, rejected.Errors.Count);
         }
     }
 
     private async Task TransferAsync()
     {
-        if (Busy || import is not { IsValid: true } data) return;
-        transferring = true;
-        result = null;
-        progress = "転送を開始しています。";
+        if (state.Busy || state.Selected is not { } master || state.Import is not { IsValid: true } data) return;
+        state.Transferring = true;
+        state.Result = null;
+        state.Progress = "転送を開始しています。";
         try
         {
-            result = await Transfer.RunAsync(data, message =>
+            state.Result = await Transfer.RunAsync(master, data, message =>
             {
-                progress = message;
+                state.Progress = message;
                 _ = InvokeAsync(StateHasChanged);
             }, Lifetime.ApplicationStopping);
         }
         finally
         {
-            transferring = false;
+            state.Transferring = false;
         }
     }
 }
