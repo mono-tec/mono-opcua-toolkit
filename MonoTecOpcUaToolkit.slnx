@@ -23,4 +23,7 @@
     <Project Path="tests/ReadWriteVariablesChecks/ReadWriteVariablesChecks.csproj" />
     <Project Path="tests/PcStatusChecks/PcStatusChecks.csproj" />
   </Folder>
+  <Folder Name="/ソリューション項目/">
+    <File Path="README.md" />
+  </Folder>
 </Solution>
