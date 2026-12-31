@@ -131,20 +131,37 @@ Visual Studio では `PcStatusMonitor` をスタートアッププロジェク�
 
 ### 実機
 
-実機では、`EndpointUrl` を PLC の接続先に変更し、`SecurityMode` を `SignAndEncrypt`、`SecurityPolicy` を `Basic256Sha256`、`AuthenticationMode` を `UserName`、`AllowUnencryptedLoopback` を `false` に設定します。PLC に登録した `UserName` と `Password` を指定してください。暗号化通信とユーザー認証は実機検証で確認します。
+KV-8000 では接続 URL とあわせて、セキュリティモード、ポリシー、認証方式、ループバック許可を変更します。管理者権限で `%ProgramData%\mono-tec\PcStatusMonitor\config\appsettings.json` を開き、`Connection` を設定します。保存した値は次回のタスク実行から読み込まれます。
 
-1. KV STUDIO の OPC UA サーバー設定で `Basic256Sha256 / SignAndEncrypt` とユーザー名認証を有効にします。
-2. PC Status Monitor のタスクを実行します。初回の接続処理では SDK が `%ProgramData%\mono-tec\PcStatusMonitor\pki` にクライアント証明書を作成します。`pki\certs` の公開証明書（`.der`）を PLC 側で信頼登録します。サーバーの公開証明書は指紋を別経路で照合して `pki\trusted\certs` に配置します。`pki\private` にある秘密鍵はクライアントで管理します。
-3. タスクを再実行し、`OPC UA discovered endpoint` と `OPC UA session opened` を確認します。公開エンドポイントのモード、ポリシー、認証方式をログで確認できます。
+以下は実機で接続を確認した組み合わせです。`<PLC_IP>`、`<PLC_USERNAME>`、`<PLC_PASSWORD>` はローカル設定で導入先の値に置き換えてください。検証用アカウントは検証環境に限ります。
 
-| ログの結果 | 確認する設定 |
-| --- | --- |
-| `None / None` だけが公開される | エンドポイント URL、対象ポート、実機へのセキュリティ設定の反映 |
-| `SignAndEncrypt / Basic256Sha256` はあるが `UserName` がない | 実機のユーザー名認証 |
-| 条件は一致するが `BadCertificateUntrusted` などが出る | 双方の証明書の信頼、有効期限、サーバー証明書と接続先のホスト名 |
-| `BadIdentityTokenRejected` や `BadUserAccessDenied` が出る | 認証情報とユーザーのアクセス権 |
+```json
+{
+  "Connection": {
+    "EndpointUrl": "opc.tcp://<PLC_IP>:4840",
+    "TimeoutSeconds": 15,
+    "SecurityMode": "SignAndEncrypt",
+    "SecurityPolicy": "Basic256Sha256",
+    "AuthenticationMode": "UserName",
+    "UserName": "<PLC_USERNAME>",
+    "Password": "<PLC_PASSWORD>",
+    "AllowUnencryptedLoopback": false
+  }
+}
+```
 
-アプリは設定に一致するエンドポイントを選びます。一致する候補がなければ接続を終了し、暗号化なしには自動で切り替えません。パスワードと秘密鍵はログに出力しません。
+サーバーの有効化、ユーザー認証、ユニット設定の転送は [KV-8000 実機の設定](../../plc/Keyence/KV8000/README.md#kv-8000-実機の設定) を参照してください。
+
+### 初回接続時の証明書登録
+
+Installer が登録したタスクの PKI は `C:\ProgramData\mono-tec\PcStatusMonitor\pki` です。手動実行時は、`--config` で指定した設定ファイルを含むフォルダの親に `pki` ができます。ログの `Opening OPC UA session` で、今回の実行が使う PKI を確認できます。
+
+1. `mono-tec PcStatusMonitor` タスクを実行し、`OPC UA discovered endpoint` に `SignAndEncrypt | Basic256Sha256 | UserName` が表示されることを確認します。
+2. 接続が成立せず PLC の公開証明書が `pki\rejected\certs` に保存された場合は、有効期限を確認し、PLC 管理者など信頼できる別経路で入手した拇印（フィンガープリント）と照合します。対象 PLC の証明書と確認できたファイルだけを、管理者権限で同じ PKI の `trusted\certs` にコピーします。 [OPC Foundation の証明書登録手順](https://github.com/OPCFoundation/UA-.NETStandard/blob/master/docs/GettingStarted.md#b3-trust-each-application)
+3. PLC 側でもクライアント証明書を信頼する必要があります。手動登録時は PC の `pki\certs` にある該当の公開証明書（`.der`）を登録します。実機検証では PLC のクライアント証明書の自動信頼を使用しました。本番では対象クライアントを確認し、設備の信頼登録手順に従ってください。秘密鍵は PC の `pki\private` に保管します。
+4. タスクを再実行し、`OPC UA session opened` を確認します。Discovery のログは公開エンドポイントを取得できた段階で出力されます。
+
+更新・交換時の扱いは [証明書の保守運用](../../plc/Keyence/KV8000/README.md#証明書の保守運用) を参照してください。アプリは設定と一致するエンドポイントに接続し、暗号化なしへの自動切替は行いません。
 
 ## 監視項目の設定
 
@@ -182,6 +199,18 @@ Get-Service -Name 'postgresql-x64-17'
 | Error が 0 以外 | ログと `Bit` の割り当てを照合し、該当する監視対象の状態取得エラーを確認 |
 | 設定変更が反映されない | タスクの「操作」の `--config` と、ログの `Using application settings` に表示されるパス |
 
+### OPC UA 接続時のメッセージ
+
+| ログの結果 | 確認・対処 |
+| --- | --- |
+| `Unencrypted discovery requires a loopback address.` | 非ループバックの PLC に対し `SecurityMode` が `None`、または `AllowUnencryptedLoopback` が `true` です。実機用のモード・ポリシーに切り替え、ループバック許可を `false` にします。 |
+| `UserName authentication requires SignAndEncrypt, UserName, and Password.` | `SecurityMode` を `SignAndEncrypt` にし、PLC に登録したユーザー名とパスワードを設定します。 |
+| `A task was canceled.` | 今回はサーバー証明書が信頼されておらず、`pki\rejected\certs` に保存されていました。再発時は、証明書の信頼・有効期限に加え、PLC の稼働、IP とポートの疎通、接続タイムアウト `TimeoutSeconds` と実行全体の `RunTimeoutSeconds` を確認します。 |
+| `None / None` だけが公開される | 接続 URL、対象ポート、実機へのセキュリティ設定の反映を確認します。 |
+| `SignAndEncrypt / Basic256Sha256` はあるが `UserName` がない | 接続先にユーザー名認証が設定されているかを確認します。 |
+| `BadCertificateUntrusted` などが出る | 信頼登録の両方向、証明書の有効期限、接続先のホスト名または IP を確認します。 |
+| `BadIdentityTokenRejected` や `BadUserAccessDenied` が出る | PLC に登録した認証情報、ユーザーと対象変数のアクセス権を確認します。 |
+
 ## ログと終了コード
 
 既定のログフォルダは `%ProgramData%\mono-tec\PcStatusMonitor\logs`、保持日数は30日（設定範囲は1～365日）です。その日の `pc-status-YYYYMMDD.log` を開くと、接続、書き込み、Heartbeat の読み書き、切断の OPC UA ステータスや異常を確認できます。ファイルは日単位で分かれ、指定した保持日数を超えたログを削除します。保存先と日数は `appsettings.json` と同じフォルダの `logging.json` に記録されます。変更はセットアップを再実行して指定できます。`logging.json` がない手動配置では、既定のログパスと `appsettings.json` の `LogRetentionDays` を使います。起動時に `appsettings.json` の読み込み先と設定エラーをログに記録します。`Opening OPC UA session` の次に接続エラーが出る場合は、ログに記録されたセキュリティポリシーと接続先の設定を照合します。`DateTimeLayout` が空のときはエラー `2` で終了します。
@@ -205,3 +234,5 @@ dotnet run --project tests/PcStatusChecks
 ## 検証実績
 
 2026年12月31日に、Host／Core／Plugins 構成での初回導入から KV-X シミュレータと VT-STUDIO での HMI 表示まで確認しました。タスクの1分周期実行で構造体メンバーへの書き込み、Windows 時刻の送信、PostgreSQL サービスと外付けストレージの監視、Heartbeat の更新を確認しました。 [検証記録](../../docs/verification/pc-status-monitor.md#2026-12-31-kv-x-シミュレータと-vt-studio-での結合試験)
+
+KV-8000 実機では、PLC の公開証明書を確認・登録し、`SignAndEncrypt / Basic256Sha256 / UserName` で PcStatusMonitor から接続できることを確認しました。 [実機接続の検証記録](../../docs/verification/pc-status-monitor.md#2026-12-31-kv-8000-実機での接続確認)
