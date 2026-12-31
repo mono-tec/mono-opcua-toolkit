@@ -1,6 +1,14 @@
-# MonoTec.OpcUa.Client
+# MonoTec OPC UA Toolkit
 
-FA システムで PC から OPC UA サーバーへ接続するための .NET 10 共通ライブラリと運用サンプルです。リポジトリルートの `MonoTec.OpcUa.Client.slnx` にライブラリ、Console、Blazor、検証プロジェクトを収録しています。
+Windows PC、PLC、HMI を組み合わせて時刻・設備状態・マスタデータを連携する、FA 向けの汎用リファレンス実装です。OPC UA の接続を試すサンプルから、定期タスクと Windows サービスとして配布できるアプリまでを収録しています。個別設備の業務ロジックや顧客固有の仕様は、利用先で実装する範囲です。
+
+## 全体構成
+
+PC Status Monitor はタスクスケジューラから起動し、Windows の時刻と監視状態を送ります。MonoMaint OPC UA はブラウザで受け付けた CSV を検証し、選択したマスタを転送します。両アプリが同じクライアントライブラリから PLC の構造体メンバーにアクセスし、PLC が確定した状態を HMI に表示します。PLC・HMI のプロジェクトは別リポジトリから取得できます。 [PLC・HMI サンプル](https://github.com/mono-tec/mono-sample-keyence-opcua)
+
+検証用 PC では Windows、.NET 10 SDK、Visual Studio 2026 または VS Code を使用します。Installer 作成には Inno Setup 6、PLC・HMI 検証には KV STUDIO と VT STUDIO を使用します。Visual Studio からは [MonoTec.OpcUa.Client.slnx](MonoTec.OpcUa.Client.slnx) を開きます。
+
+## サンプルを選ぶ
 
 | 場所 | 内容 |
 |---|---|
@@ -13,6 +21,17 @@ FA システムで PC から OPC UA サーバーへ接続するための .NET 10
 | `tests/*Checks` | PLC なしで実行できる回帰テスト |
 
 [構造体移行・配布の検証手順と既知の課題](docs/verification/structured-release.md) · [PLC・HMI サンプル](https://github.com/mono-tec/mono-sample-keyence-opcua) · [KV-8000／KV STUDIO の確認手順](plc/Keyence/KV8000/README.md)
+
+## 検証環境と公開範囲
+
+| 環境 | 確認した動作 |
+| --- | --- |
+| KV-X シミュレータと VT STUDIO | PC 時刻と状態の周期送信、Heartbeat 更新、通信タイムアウト後の HMI 表示 |
+| KV-8000 実機 | 両アプリの暗号化・ユーザー認証接続。Blazor は Windows サービスから CSV 1,000件を転送し、PLC の更新状態 2 と HMI の件数・先頭5件を確認 |
+
+実機での PC Status Monitor の確認記録は接続までです。マスタ転送の標準サンプルは最大1,000件の文字列配列を扱います。環境別の結果と残る検証項目は [PC 状態監視の記録](docs/verification/pc-status-monitor.md) と [構造体移行・配布の記録](docs/verification/structured-release.md) を参照してください。
+
+Windows サービス起動エラー1053には、Windows で起動判定前に100 ms 待機する暫定対策を適用しています。根本原因の調査と、Installer の既存設定引き継ぎ・UTF-8 処理の共通化は継続課題です。 [初回リリースノート案と Issue 一覧](docs/initial-release.md)
 
 ## ビルドと設定チェック
 
@@ -88,3 +107,7 @@ dotnet run --project samples/BasicConnection -- samples/BasicConnection/settings
 このサンプルは匿名ユーザーで接続します。暗号化接続では、通信相手の証明書の拇印を別経路で確認し、互いに信頼ストアに登録してください。クライアントの PKI は `%LOCALAPPDATA%\MonoTec\OpcUa\BasicConnection\pki` に保存します。相手に渡すのは公開証明書です。ローカル設定や秘密鍵は Git 管理外に置きます。
 
 終了コードは、読み取りと切断がともに `Good` の場合は `0`、通信・タイムアウトなどの失敗は `1`、引数や設定のエラーは `2` です。
+
+## ライセンス
+
+[MIT License](LICENSE)

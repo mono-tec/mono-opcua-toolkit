@@ -2,6 +2,8 @@
 
 .NET 10 と Blazor を使った OPC UA 保守管理アプリケーションのサンプルです。同梱の CSV マスタ取り込み Plugin では、入力を検証してプレビューを表示し、操作ボタンで PLC のマスタを更新します。
 
+開発用 Host の F5 起動は [Visual Studio の手順](#visual-studio-で起動する)、設備 PC への導入は [インストール](#インストール)、新しい CSV 定義の追加は [マスタの定義と追加](#マスタの定義と追加) を参照してください。
+
 ## 必要なソフトウェア
 
 - Visual Studio 2026（Community 版でも可）または Visual Studio Code。Visual Studio には ASP.NET と Web 開発ワークロードを追加します。 [.NET と Visual Studio の対応表](https://learn.microsoft.com/ja-jp/dotnet/core/install/windows#net-versions-and-visual-studio)
